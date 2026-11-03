@@ -7,7 +7,8 @@ Every verse loads them as `v:<skill>`.
 
 | Skill | What it does |
 |-------|--------------|
-| — | — |
+| `blast-radius` | Finds what a change breaks somewhere else (current diff or latest commits by default) and proves the one fact its safety rests on by running code. |
+| `grill` | Interviews you in rounds about a plan, decision or idea, with a recommended answer per question, until nothing is left assumed. |
 
 ## Install
 
