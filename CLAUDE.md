@@ -9,6 +9,8 @@ pushes the repo and pulls it on the Mac.
 ```
 .claude-plugin/plugin.json      name "v"; bump version when skills change
 skills/<skill>/SKILL.md         one dir per skill, plus any files it references
+references/                     files several skills share (skills read ../../references/)
+agents/<agent>.md               plugin subagents, resolve as v:<agent>
 evals/<skill>-<case>/           eval cases (see Evals); results/ is gitignored
 README.md                       skill table; keep it current
 ```
