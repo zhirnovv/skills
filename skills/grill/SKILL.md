@@ -26,3 +26,5 @@ Each round the user answers reshapes the tree: settled decisions push the fronti
 Finding facts is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent with a fresh context window to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The decisions are the user's: put each to them and wait.
 
 The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
+
+If the repo has `project/README.md`, run `v-kb index` and read the README before the first round, even if you think you know the project: decisions may have been recorded since, and you mustn't re-ask what's already decided. Once the user confirms, offer to record each settled decision as `v:decide` describes.

@@ -11,6 +11,7 @@ pushes the repo and pulls it on the Mac.
 skills/<skill>/SKILL.md         one dir per skill, plus any files it references
 references/                     files several skills share (skills read ../../references/)
 agents/<agent>.md               plugin subagents, resolve as v:<agent>
+workflows/<name>.js             workflow scripts, run by name as v:<name>
 evals/<skill>-<case>/           eval cases (see Evals); results/ is gitignored
 README.md                       skill table; keep it current
 ```
@@ -121,6 +122,24 @@ cd ~/$VERSE_SLUG && CLAUDE_CODE_PLUGIN_DIRS= claude plugin eval . \
 - Failures: `evals/results/<ts>/aggregate-result.json` has each run's
   transcript and grader verdicts, and `report.html` is beside it. Read them
   before changing anything.
+
+### 4. Cases that need Bash: `evals/run-checks.py`
+
+Bash inside `claude plugin eval` runs under an OS sandbox that can't mount
+`/proc` in this container, so any case that needs Bash (git, `v-kb`)
+fails there. Those cases add `fixture.sh` (builds the repo; also listed as
+`scaffold_script` in `case.yaml`) and `check.sh`, which inspects the
+resulting files and git state and prints `PASS name` / `FAIL name: why`
+per check (helpers in `evals/lib-check.sh`; the final message is in
+`$LAST_MESSAGE`). Run them with:
+
+```sh
+cd ~/$VERSE_SLUG && evals/run-checks.py [--runs 3] [-j 6] [--arm with|without|both] '<skill>-*'
+```
+
+It runs fixture → `claude -p` with and without the plugin → `check.sh`,
+prints score, Δ, cost and which skills fired, and keeps every workspace
+and trace under `evals/results/checks-<ts>/`.
 
 ## Improving a skill
 

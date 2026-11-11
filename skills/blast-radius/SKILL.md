@@ -80,7 +80,10 @@ is unclear rather than guessing a wide one.
 5. **Prove the one fact.** Write a script or test that runs the real code,
    run it, and paste what happened. Put throwaway scripts in a scratch dir,
    not the repo. If you have no way to run code, still write the script,
-   hand it back, and mark the fact unproven.
+   hand it back, and mark the fact unproven. Leave the checkout as you
+   found it: to run an older commit, `git archive <sha> | tar -x -C
+   <scratch dir>`; never stash or switch branches. Run
+   Python with `-B`.
 6. **For a big or wide change, run it as an arena.** Ask more than one model
    the same question (subagents with different `model` settings) and merge
    the answers. Different models catch different real bugs.

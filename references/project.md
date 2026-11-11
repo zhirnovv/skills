@@ -1,21 +1,33 @@
 # Reading the project folder
 
-A project folder holds the notes for a feature in flight: its goal,
-pitch, decisions and earlier research. Use it for context. It is
-read-only to you.
+A project is `project/` at the repo root (see `kb.md` beside this file).
+It holds the goal, decisions, research already done and raw material in
+`inbox/`. Use it to aim your work.
 
-Find it, stopping at the first hit:
+If `project/README.md` exists:
 
-1. A folder the user names.
-2. `~/projects/$VERSE_NAME/<branch>/`, where `<branch>` is
-   `git branch --show-current` with `/` replaced by `-`.
+1. Run `v-kb index`, read `README.md`, and `v-kb find` your topic.
+2. Read the notes that bear on it. Build on research already done rather
+   than redoing it, and say if you found it wrong. Respect decisions made;
+   if your findings undercut one, say which (`D-NNN`) and why.
+3. Cite the notes you used by ID.
 
-If there's none, carry on without one and don't mention it.
+If there's none, carry on and don't mention it. Also run
+`v-kb find <topic>` when `knowledge/` exists: it may already answer part
+of the question.
 
-If there is one, list it, then read its index or README, its pitch, and
-any note whose name or text mentions your topic. Use them to aim the work:
-what's being built, constraints already known, decisions already made,
-research already done (don't redo it; build on it, and say if you found it
-wrong). Cite the notes you used by path.
+Don't change existing notes. When asked to file your result, create one
+research note:
 
-Never create, edit, move or delete anything in the project folder.
+```sh
+v-kb new research "<what this note establishes>" --slug <slug> \
+  --set based-on=<notes it builds on> \
+  --set "checked=<YYYY-MM-DD> @ <short sha>" --body - <<'EOF'
+<the writeup>
+EOF
+```
+
+Set `checked` only for facts about existing code, to the main-branch
+commit they hold at (`git merge-base HEAD <main branch>`, short form), so
+it survives the project branch being rebased. Without a project, filing
+starts one only if the user asks for that.

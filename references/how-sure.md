@@ -19,6 +19,11 @@ never the repo. If you added a temporary log line to the repo to watch a
 path, remove it and say you did. If you can't run code here, write the
 script anyway, hand it back, and mark the fact unproven.
 
+Leave the checkout as you found it; others may be working in it. To run
+an older commit, extract it: `git archive <sha> | tar -x -C <scratch dir>`.
+Never `git stash` or switch branches. Run Python with `-B`
+(or `PYTHONDONTWRITEBYTECODE=1`) so no `__pycache__` lands in the repo.
+
 A search that finds nothing is still an answer: say what you searched.
 
 When others will build on the writeup (a pitch, a design, a decision),

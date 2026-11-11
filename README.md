@@ -14,15 +14,43 @@ Every verse loads them as `v:<skill>`.
 | `precedent` | Finds how this codebase already builds that kind of thing, checks the examples are alive and current, and picks one to copy. |
 | `fence` | Recovers from git history, PRs and issues why code is the way it is, and tests whether the reason still holds. |
 | `prior-art` | Researches how real systems elsewhere solved the same problem, from primary sources, including one idea from another field, and fits them to this codebase. |
+| `project` | Starts or promotes a project (`project/` in the repo) and rewords inbox material into linked notes. |
+| `knowledge` | Writes or widens the repo's committed `knowledge/` notes, after checking for duplicates. |
+| `decide` | Records a project decision with its basis and rejected options; commits carry `Decision: D-NNN`. |
+| `drift` | Records a change of course as a new decision superseding the old one. |
+| `finalize` | Promotes lasting decisions to knowledge, restacks the branch into deployable chunks, strips trailers, proves the tree is unchanged. |
 
-Research skills share `references/how-sure.md` (the proof ladder) and read,
-never write, the active project folder (`references/project.md`).
+Research skills share `references/how-sure.md` (the proof ladder) and read
+the project folder (`references/project.md`), filing a research note only
+when asked.
+
+## Notes and `v-kb`
+
+`knowledge/` (committed) and `project/` (gitignored) hold markdown notes
+with typed links; `references/kb.md` has the format. `bin/v-kb` is on
+PATH wherever the plugin loads: `index`, `show`, `trace`, `backlinks`,
+`find`, `new`, `start`, `commits`, `stale`, `check`, `rename`. It needs
+Python 3, standard library only.
 
 ## Agents
 
 | Agent | What it does |
 |-------|--------------|
 | `fact-check` | Re-checks every claim in a research note from its sources, with none of the writer's context, and returns a verdict per claim. |
+
+## Workflows
+
+Run by name (`run the v:kickoff workflow`). Each runs skills in subagents
+and ends with one agent merging their output into one list; deterministic
+steps (git, `v-kb`, tests) run on a small model.
+A workflow must not share a skill's name: it hides the skill, even from
+its own agents.
+
+| Workflow | What it does |
+|----------|--------------|
+| `kickoff` | Starts a project from dropped-in material: processes the inbox, researches 2–3 non-overlapping questions in parallel, fact-checks and corrects each note, and returns open questions split into yours-to-decide and needs-digging. |
+| `review-gate` | Before merge, read-only: blast radius per decision checked against what the decision says, stale and new knowledge, tests at HEAD, merged into one ranked list with an action per item. |
+| `finalize-branch` | Two runs. First proposes knowledge to promote and a restack plan, changing nothing. Second, with the approved plan: backup branch, restack, strip trailers, independent verify (same tree, no trailers, tests per chunk), journal map. |
 
 ## Install
 
