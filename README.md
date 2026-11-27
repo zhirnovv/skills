@@ -9,6 +9,8 @@ Every verse loads them as `v:<skill>`.
 |-------|--------------|
 | `blast-radius` | Finds what a change breaks somewhere else (current diff or latest commits by default) and proves the one fact its safety rests on by running code. |
 | `grill` | Interviews you in rounds about a plan, decision or idea, with a recommended answer per question, until nothing is left assumed. |
+| `overview` | Draws a one-screen map of a module: parts, callers in (counted by `scripts/overview-facts`), what it uses, unused code (`✗`, or `✗?` when only named in a string) and where blast radius meets churn. Diagram plus three lines; an interactive page from `artifact.html` on request. |
+| `narrow-down` | Looks closely at one function, type or file: dependencies both ways, a walk by line range, each assumption with what makes it true (or "nothing found"), why each odd choice was made (quoted from git), sharp edges. An annotated-listing page from `artifact.html` on request. |
 | `trace` | Follows one concrete input through the code to its effect, hop by hop with file:line, and runs it to prove the path. |
 | `contract` | Lists what a mechanism promises and relies on, marks the rules held only by convention, and tries to break the ones that matter. |
 | `precedent` | Finds how this codebase already builds that kind of thing, checks the examples are alive and current, and picks one to copy. |
@@ -20,7 +22,8 @@ Every verse loads them as `v:<skill>`.
 | `drift` | Records a change of course as a new decision superseding the old one. |
 | `finalize` | Promotes lasting decisions to knowledge, restacks the branch into deployable chunks, strips trailers, proves the tree is unchanged. |
 
-Research skills share `references/how-sure.md` (the proof ladder) and read
+Research skills share `references/how-sure.md` (the proof ladder);
+`fence` and `narrow-down` share `references/history.md` (line to commit). They read
 the project folder (`references/project.md`), filing a research note only
 when asked.
 

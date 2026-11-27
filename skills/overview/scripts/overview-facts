@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Measured facts for v:overview: parts, churn, public symbols and who uses them.
+
+Usage: overview-facts PATH... [--since 6.months] [--max-symbols 60]
+
+Run from inside a git repo. PATHs are the module (files or directories).
+Prints TSV sections; "# method" says how every count was made.
+Standard library only. Read-only: runs git ls-files / log / grep.
+"""
+import argparse
+import collections
+import os
+import re
+import subprocess
+import sys
+
+FAMILIES = {
+    "go": {".go"},
+    "py": {".py"},
+    "js": {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue"},
+}
+FAMILY_OF = {ext: fam for fam, exts in FAMILIES.items() for ext in exts}
+SYMBOL_RES = {
+    "go": [("method", r"^func\s+\([^)]*\)\s*([A-Z]\w*)"), ("func", r"^func\s+([A-Z]\w*)"),
+           ("type", r"^type\s+([A-Z]\w*)"), ("var", r"^(?:var|const)\s+([A-Z]\w*)")],
+    "py": [("func", r"^def\s+([A-Za-z]\w*)"), ("type", r"^class\s+([A-Za-z]\w*)"), ("var", r"^([A-Z][A-Z0-9_]+)\s*=")],
+    "js": [("export", r"^export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?"
+                      r"(?:function\*?|class|const|let|var|interface|type|enum)\s+(\w+)")],
+}
+# Where a name inside a string may mean dynamic use: config, templates, SQL, data.
+DATA_GLOBS = ["*.json", "*.yaml", "*.yml", "*.toml", "*.ini", "*.env", "*.sql", "*.html", "*.tmpl",
+              "*.gohtml", "*.jinja", "*.j2", "*.xml", "*.graphql", "*.proto"]
+STRING_LIT = re.compile(r'''"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`''')
+TEST_FILE = re.compile(r"(_test\.go|(^|/)test_[^/]*\.py|_test\.py|\.(test|spec)\.[jt]sx?)$")
+TEST_NAME = re.compile(r"^(Test|Benchmark|Example|Fuzz)[A-Z_]")
+
+
+def git(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    if r.returncode not in (0, 1):
+        sys.exit(f"git {' '.join(args[:3])}...: {r.stderr.strip()[:300]}")
+    return r.stdout
+
+
+def grep_lines(pattern, pathspecs, fixed=False):
+    """[(path, text)] for lines matching pattern (ERE, word-bounded)."""
+    flag = "-F" if fixed else "-E"
+    out = git("grep", "-n", "-I", "-w", flag, "-e", pattern, "--", *pathspecs)
+    hits = []
+    for line in out.splitlines():
+        path, _, rest = line.partition(":")
+        _, _, text = rest.partition(":")
+        hits.append((path, text))
+    return hits
+
+
+def go_package(files):
+    """(package name, import path) for a Go module dir, or (None, None)."""
+    name = None
+    for f in files:
+        if f.endswith(".go") and not f.endswith("_test.go"):
+            with open(f, errors="replace") as fh:
+                for line in fh:
+                    m = re.match(r"^package\s+(\w+)", line)
+                    if m:
+                        name = m.group(1)
+                        break
+            if name:
+                d = os.path.dirname(f)
+                mod_dir = d
+                while True:
+                    gm = os.path.join(mod_dir, "go.mod")
+                    if os.path.exists(gm):
+                        m = re.search(r"^module\s+(\S+)", open(gm).read(), re.M)
+                        rel = os.path.relpath(d, mod_dir)
+                        return name, (m.group(1) + ("" if rel == "." else "/" + rel)) if m else None
+                    if mod_dir in ("", "."):
+                        return name, None
+                    mod_dir = os.path.dirname(mod_dir)
+    return None, None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("paths", nargs="+")
+    ap.add_argument("--since", default="6.months")
+    ap.add_argument("--max-symbols", type=int, default=60)
+    a = ap.parse_args()
+
+    root = git("rev-parse", "--show-toplevel").strip()
+    if not root:
+        sys.exit("not inside a git repository")
+    paths = [os.path.relpath(os.path.abspath(p), root) for p in a.paths]
+    os.chdir(root)
+    files = [f for f in git("ls-files", "--", *paths).splitlines() if f]
+    if not files:
+        sys.exit("no tracked files under " + " ".join(paths))
+    exclude = [f":(exclude){p}" for p in paths]
+
+    churn = collections.Counter(
+        f for f in git("log", f"--since={a.since}", "--format=", "--name-only", "--", *paths).splitlines() if f)
+    lines_of = {}
+    for f in files:
+        try:
+            with open(f, errors="replace") as fh:
+                lines_of[f] = sum(1 for _ in fh)
+        except OSError:
+            lines_of[f] = 0
+    print(f"# parts\tfile\tlines\tcommits_since_{a.since.replace('.', '_')}")
+    for f in sorted(files, key=lambda f: (-churn[f], -lines_of[f])):
+        print(f"part\t{f}\t{lines_of[f]}\t{churn[f]}")
+
+    # public symbols, skipping test files and test functions
+    syms = []
+    for f in files:
+        fam = FAMILY_OF.get(os.path.splitext(f)[1])
+        if not fam or TEST_FILE.search(f):
+            continue
+        with open(f, errors="replace") as fh:
+            for n, line in enumerate(fh, 1):
+                for kind, rx in SYMBOL_RES[fam]:
+                    m = re.match(rx, line)
+                    if m:
+                        name = m.group(1)
+                        if not name.startswith("_") and not TEST_NAME.match(name):
+                            syms.append((f, n, name, kind, fam))
+                        break
+
+    pkg, import_path = go_package(files)
+    # Go importers grouped by how they name the package: alias, "." (dot import) or the package name
+    quals = collections.defaultdict(list)
+    if import_path:
+        for path, text in grep_lines(f'"{import_path}"', ["*.go"] + exclude, fixed=True):
+            m = re.search(r'(?:^|\s)([A-Za-z_]\w*|\.)\s+"' + re.escape(import_path) + '"', text)
+            q = m.group(1) if m else pkg
+            if q != "_" and q != "import":
+                quals[q].append(path)
+            elif q == "import":
+                quals[pkg].append(path)
+    rows = []
+    for f, n, name, kind, fam in syms:
+        code_globs = [f"*{e}" for e in sorted(FAMILIES[fam])]
+        counted = True
+        if fam == "go" and kind == "method":
+            how, hits, counted = "method: not counted, use LSP references", [], False
+        elif fam == "go" and quals:
+            how, hits = f"{pkg}.{name} via {len(set(sum(quals.values(), [])))} importing files", []
+            for q, qfiles in quals.items():
+                pat = re.escape(name) if q == "." else rf"{re.escape(q)}\.{re.escape(name)}"
+                hits += grep_lines(pat, sorted(set(qfiles))) if qfiles else []
+        elif fam == "go":
+            how, hits = f"{pkg}.{name}", grep_lines(rf"{pkg}\.{name}", code_globs + exclude)
+        else:
+            how = name
+            hits = grep_lines(re.escape(name), code_globs + exclude)
+        code_files, code_hits, str_in_code = collections.Counter(), 0, 0
+        word = re.compile(r"\b%s\b" % re.escape(name))
+        for path, text in hits:
+            if any(word.search(lit) for lit in STRING_LIT.findall(text)):
+                str_in_code += 1
+            else:
+                code_hits += 1
+                code_files[path] += 1
+        data_hits = len(grep_lines(re.escape(name), DATA_GLOBS + exclude))
+        siblings = [p for p in files if FAMILY_OF.get(os.path.splitext(p)[1]) == fam and p != f]
+        mod = grep_lines(re.escape(name) if not (fam == "go" and kind == "method") else rf"\.{name}",
+                         siblings) if siblings else []
+        top = ",".join(f"{p}({c})" for p, c in code_files.most_common(3))
+        rows.append((code_hits if counted else -1, len(code_files) if counted else -1, len(mod),
+                     str_in_code + data_hits, f"{f}:{n}", name, kind, how, top))
+
+    rows.sort(key=lambda r: (-r[0], r[4]))
+    shown = rows[: a.max_symbols] + [r for r in rows[a.max_symbols:] if r[0] <= 0]
+    print("# symbols\tref\tname\tkind\tin_lines\tin_files\tin_module\tstring_hits\tmatched\ttop_callers")
+    for code_hits, nfiles, in_mod, str_hits, ref, name, kind, how, top in shown:
+        shown_in = "-" if code_hits < 0 else code_hits
+        shown_files = "-" if nfiles < 0 else nfiles
+        print(f"sym\t{ref}\t{name}\t{kind}\t{shown_in}\t{shown_files}\t{in_mod}\t{str_hits}\t{how}\t{top or '-'}")
+    if len(shown) < len(rows):
+        print(f"# {len(rows) - len(shown)} more symbols with callers not shown (--max-symbols)")
+
+    print("# method")
+    print("method\tparts\tgit ls-files; lines = newline count")
+    print(f"method\tchurn\tgit log --since={a.since} --name-only: commits touching each file")
+    print("method\tsymbols\ttop-level public names by regex; test files and Test*/Benchmark* skipped")
+    print("method\tin_lines\tgit grep -w outside the module, same-language files only, not inside string literals. "
+          "Go: pkg.Name (or the import alias, or bare Name under a dot import) in files importing the package; "
+          "Go methods are not counted ('-'): callers needn't import the package, so use LSP references. Python/JS: bare word (overcounts reused names; the import line counts)")
+    print("method\tin_module\tsame grep inside the module, excluding the defining file")
+    print("method\tstring_hits\tthe name inside string literals in code, or anywhere in config/template/SQL/data "
+          "files: possible dynamic use. in_lines 0 with string_hits > 0 is not proven unused")
+
+
+if __name__ == "__main__":
+    main()

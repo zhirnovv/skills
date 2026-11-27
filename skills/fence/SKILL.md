@@ -11,22 +11,16 @@ reason is still there.
 The record and your guess look the same in a writeup. Keep them apart:
 quote what the history says, and label everything else a guess.
 
-Before you start, read `../../references/how-sure.md` and
-`../../references/project.md` (relative to this skill's base directory)
-and follow them.
+Before you start, read `../../references/how-sure.md`,
+`../../references/history.md` and `../../references/project.md`
+(relative to this skill's base directory) and follow them.
 
 ## Steps
 
 1. **Pin the fence.** The exact lines, config or behaviour in question.
-2. **Find when it appeared.** `git blame -w -C -C` on the lines, then
-   `git log -S'<snippet>'` or `-G` to find the commit that introduced it,
-   following renames (`--follow`). If blame lands on a reformat or move,
-   go past it (`<sha>^`).
-3. **Read the record.** The introducing commit in full (message and
-   diff), the commits around it, and any PR or issue it links. Use `gh`
-   or the forge's CLI when it's available and authenticated; otherwise
-   say which links you couldn't open. Tests added in the same commit,
-   especially ones named after a bug, are often the clearest reason.
+2. **Find when it appeared,** following `history.md` steps 1-2.
+3. **Read the record,** following `history.md` steps 3-4. Collect every
+   reason it gives, including ones later commits added for keeping it.
 4. **Check the reason still holds.** Test the reason, not the fence:
    - **Check its conditions directly.** A dependency bug: compare the
      pinned version with the one that fixed it. A caller, platform or

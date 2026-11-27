@@ -1,0 +1,323 @@
+<title>MODULE map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a survey sheet. Three bands (callers / module / uses) joined by drawn edges; a detail rail on the right. Fits one laptop screen. */
+:root {
+  --paper: #f5f6f8;
+  --sheet: #ffffff;
+  --ink: #18202c;
+  --muted: #5a6475;
+  --rule: #d6dbe3;
+  --accent: #2c56c9;
+  --accent-soft: #e4ebfb;
+  --hot: #b9480c;
+  --churn: #6d3fd1;
+  --dead: #b42323;
+  --edge: #9aa5b6;
+  --font-text: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-label: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f131a; --sheet: #161b24; --ink: #e5e9f0; --muted: #96a0b1; --rule: #2a3241;
+    --accent: #86a6ff; --accent-soft: #1d2840; --hot: #f0a04b; --churn: #b9a0ff; --dead: #f27878; --edge: #4d5869;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f131a; --sheet: #161b24; --ink: #e5e9f0; --muted: #96a0b1; --rule: #2a3241;
+  --accent: #86a6ff; --accent-soft: #1d2840; --hot: #f0a04b; --churn: #b9a0ff; --dead: #f27878; --edge: #4d5869;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 14px/1.45 var(--font-text);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 14px;
+  display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); gap: 12px;
+}
+code, .mono { font-family: var(--font-code); font-size: 12.5px; }
+.num { font-variant-numeric: tabular-nums; }
+
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+h1 { margin: 0; font: 600 20px/1.2 var(--font-label); letter-spacing: .01em; text-wrap: balance; }
+h1 code { font-size: 18px; font-weight: 500; }
+.meta { color: var(--muted); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; min-height: 0; }
+.map { position: relative; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px;
+  display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden; }
+.band { position: relative; z-index: 1; display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center;
+  gap: 10px; padding: 12px 14px; }
+.band + .band { border-top: 1px dashed var(--rule); }
+.band-label { font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.modrow { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.modrow > .parts { flex: 1; min-width: 0; }
+.idle { display: grid; gap: 6px; align-content: center; padding-left: 14px; border-left: 1px dashed var(--rule); }
+.idle .part { padding: 6px 9px; grid-template-columns: auto auto; gap: 8px; align-items: center; justify-content: space-between; }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; align-content: center; }
+
+button { font: inherit; color: inherit; }
+.chip, .part { cursor: pointer; text-align: left; background: var(--sheet); border: 1px solid var(--rule); border-radius: 5px; transition: border-color .12s, box-shadow .12s, opacity .12s; }
+.chip { padding: 5px 9px; display: inline-flex; gap: 8px; align-items: baseline; max-width: 100%; overflow-wrap: anywhere; }
+.chip .kind { font: 600 10px/1 var(--font-label); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.part { padding: 9px 10px 8px; display: grid; gap: 4px; }
+.part .file { font-family: var(--font-code); font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
+.part .role { color: var(--muted); font-size: 12.5px; line-height: 1.3; }
+.bar { height: 3px; background: var(--rule); border-radius: 2px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); opacity: .55; }
+.stats { display: flex; flex-wrap: wrap; gap: 2px 9px; align-items: center; font-size: 12px; color: var(--muted); }
+.stats > span { white-space: nowrap; }
+.stats b { color: var(--ink); font-weight: 600; }
+.marks { margin-left: auto; display: flex; gap: 4px; }
+.mark { font: 600 11px/1 var(--font-code); padding: 2px 5px; border-radius: 3px; border: 1px solid currentColor; }
+.m-hot { color: var(--hot); } .m-churn { color: var(--churn); } .m-dead { color: var(--dead); }
+.m-maybe { color: var(--dead); border-style: dashed; }
+.part.dead { border-style: dashed; }
+.part.dead .file { text-decoration: line-through; text-decoration-color: var(--dead); }
+
+.chip:hover, .part:hover { border-color: var(--edge); }
+.chip:focus-visible, .part:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sel { border-color: var(--accent) !important; box-shadow: 0 0 0 3px var(--accent-soft); }
+.map.focus .chip:not(.lit) > *, .map.focus .part:not(.lit) > * { opacity: .35; }
+.map.focus .chip:not(.lit), .map.focus .part:not(.lit) { border-color: var(--rule); }
+
+svg.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+svg.edges path { fill: none; stroke: var(--edge); stroke-opacity: .7; }
+svg.edges path.lit { stroke: var(--accent); stroke-opacity: 1; }
+svg.edges path.dim { stroke-opacity: .12; }
+svg.edges text { font: 500 10.5px var(--font-code); fill: var(--muted); paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }
+svg.edges text.lit { fill: var(--accent); }
+
+aside { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+aside h2 { margin: 0; font: 600 15px/1.25 var(--font-code); overflow-wrap: anywhere; }
+aside h3 { margin: 0 0 4px; font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+aside p { margin: 0; }
+aside .hint { color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+td { padding: 3px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+td:last-child { text-align: right; white-space: nowrap; padding-left: 8px; }
+td .ref { display: block; color: var(--muted); font-family: var(--font-code); font-size: 11px; }
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12.5px; }
+
+footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 18px; font-size: 13px; }
+footer .line { display: grid; gap: 2px; }
+footer .k { font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+footer .next, footer .legend { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; color: var(--muted); font-size: 12.5px; }
+footer .next code { color: var(--ink); }
+
+@media (max-width: 760px) {
+  html, body { height: auto; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  .band { grid-template-columns: 1fr; }
+  .modrow { flex-direction: column; align-items: stretch; }
+  .idle { padding-left: 0; border-left: 0; }
+  svg.edges { display: none; }
+  footer { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<!-- Fill this block. Keep it valid JSON; write "<\/" for any "</" inside strings. -->
+<script type="application/json" id="map">
+{
+  "module": "notify/",
+  "repo": "example",
+  "commit": "6c38e1e",
+  "method": "in = git grep -w outside module (overview-facts) · churn = commits since 6 months",
+  "callers": [
+    {"id": "handler", "label": "chat/handler.py", "ref": "chat/handler.py:4"},
+    {"id": "digest", "label": "jobs/digest.py", "ref": "jobs/digest.py:5"},
+    {"id": "hub", "label": "ws/hub.py", "ref": "ws/hub.py:4"}
+  ],
+  "parts": [
+    {"id": "send", "file": "send.py", "lines": 42, "role": "persist, then email with retry", "in": 6, "churn": 5, "marks": ["hot", "churn"],
+     "symbols": [{"name": "send", "ref": "notify/send.py:24", "in": 6}, {"name": "_validate", "ref": "notify/send.py:19", "in": 0, "note": "only strips whitespace"}],
+     "note": "Writes the row before delivery; retries block the caller up to ~10s."},
+    {"id": "prefs", "file": "prefs.py", "lines": 9, "role": "in-memory mute set", "in": 2, "churn": 1, "marks": [],
+     "symbols": [{"name": "is_muted", "ref": "notify/prefs.py:4", "in": 2}, {"name": "mute", "ref": "notify/prefs.py:8", "in": 0, "mark": "dead"}]},
+    {"id": "template", "file": "template.py", "lines": 2, "role": "wrap body in HTML", "in": 2, "churn": 1, "marks": [],
+     "symbols": [{"name": "render", "ref": "notify/template.py:1", "in": 2}]},
+    {"id": "dispatch", "file": "dispatch.py", "lines": 10, "role": "route by name from config", "in": 0, "churn": 1, "marks": ["dead"],
+     "symbols": [{"name": "to_channel", "ref": "notify/dispatch.py:8", "in": 0, "mark": "dead"}]},
+    {"id": "push", "file": "push.py", "lines": 2, "role": "push channel stub", "in": 0, "churn": 1, "marks": ["maybe"],
+     "symbols": [{"name": "deliver", "ref": "notify/push.py:1", "in": 0, "mark": "maybe", "note": "named in config/channels.json"}]},
+    {"id": "legacy", "file": "legacy.py", "lines": 2, "role": "SMS stub, always raises", "in": 0, "churn": 1, "marks": ["dead"],
+     "symbols": [{"name": "send_sms", "ref": "notify/legacy.py:1", "in": 0, "mark": "dead"}]}
+  ],
+  "uses": [
+    {"id": "db", "kind": "db", "label": "notifications", "detail": "sqlite app.db, INSERT", "ref": "notify/send.py:30"},
+    {"id": "ses", "kind": "http", "label": "email.example.com", "detail": "POST, 5s timeout, 3 tries", "ref": "notify/send.py:14"},
+    {"id": "cfg", "kind": "file", "label": "config/channels.json", "detail": "read at import", "ref": "notify/dispatch.py:4"}
+  ],
+  "edges": [
+    {"from": "handler", "to": "send", "n": 3},
+    {"from": "digest", "to": "send", "n": 1},
+    {"from": "digest", "to": "template", "n": 1},
+    {"from": "hub", "to": "prefs", "n": 1},
+    {"from": "send", "to": "prefs", "n": 1},
+    {"from": "send", "to": "template", "n": 1},
+    {"from": "send", "to": "db", "n": 1},
+    {"from": "send", "to": "ses", "n": 1},
+    {"from": "dispatch", "to": "cfg", "n": 1}
+  ],
+  "summary": {
+    "does": "Stores each notification in SQLite, then emails it, unless the user muted that kind.",
+    "surprise": "Nothing calls mute(), so the mute check never blocks anything.",
+    "risk": "send.py: every caller and most changes; retries block chat for ~10s.",
+    "next": ["narrow-down notify/send.py:send", "trace one chat mention", "fence before deleting legacy.py"]
+  }
+}
+</script>
+
+<header>
+  <h1 id="title"></h1>
+  <div class="meta" id="meta"></div>
+</header>
+<main>
+  <section class="map" id="mapEl" aria-label="Module map">
+    <svg class="edges" id="edges" aria-hidden="true"></svg>
+    <div class="band"><div class="band-label">Called by</div><div class="row" id="callers"></div></div>
+    <div class="band"><div class="band-label" id="modLabel">Module</div><div class="modrow"><div class="parts" id="parts"></div><div class="idle" id="idle" hidden><span class="band-label">No callers</span></div></div></div>
+    <div class="band"><div class="band-label">Uses</div><div class="row" id="uses"></div></div>
+  </section>
+  <aside id="detail" aria-live="polite"></aside>
+</main>
+<footer id="foot"></footer>
+
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById("map").textContent);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const MARK = { hot: ["★", "m-hot", "most inbound callers"], churn: ["↻", "m-churn", "most commits"], dead: ["✗", "m-dead", "no callers found, dynamic use ruled out"], maybe: ["✗?", "m-maybe", "no static callers, but named in a string or config"] };
+  const markHtml = (m) => MARK[m] ? `<span class="mark ${MARK[m][1]}" title="${MARK[m][2]}">${MARK[m][0]}</span>` : "";
+
+  $("title").innerHTML = `<code>${esc(D.module)}</code>`;
+  $("modLabel").textContent = D.module.replace(/\/$/, "").split("/").pop() || "Module";
+  $("meta").innerHTML = [D.repo && `<span>${esc(D.repo)}</span>`, D.commit && `<span class="mono">@ ${esc(D.commit)}</span>`, D.method && `<span>${esc(D.method)}</span>`].filter(Boolean).join("");
+
+  const nodes = new Map();
+  const maxLines = Math.max(1, ...D.parts.map((p) => p.lines || 0));
+  $("callers").innerHTML = D.callers.map((c) => `<button class="chip" data-id="${esc(c.id)}"><span class="mono">${esc(c.label)}</span></button>`).join("");
+  $("uses").innerHTML = D.uses.map((u) => `<button class="chip" data-id="${esc(u.id)}"><span class="kind">${esc(u.kind)}</span><span class="mono">${esc(u.label)}</span></button>`).join("");
+  const linked = new Set(D.edges.flatMap((e) => [e.from, e.to]));
+  const isIdle = (p) => !linked.has(p.id) && (p.marks || []).some((m) => m === "dead" || m === "maybe");
+  const idle = D.parts.filter(isIdle);
+  if (idle.length) {
+    $("idle").hidden = false;
+    $("idle").insertAdjacentHTML("beforeend", idle.map((p) => `<button class="part${(p.marks || []).includes("dead") ? " dead" : ""}" data-id="${esc(p.id)}"><span class="file">${esc(p.file)}</span><span class="marks">${(p.marks || []).map(markHtml).join("")}</span></button>`).join(""));
+  }
+  $("parts").innerHTML = D.parts.filter((p) => !isIdle(p)).map((p) => `
+    <button class="part${(p.marks || []).includes("dead") ? " dead" : ""}" data-id="${esc(p.id)}">
+      <span class="file">${esc(p.file)}</span>
+      <span class="role">${esc(p.role)}</span>
+      <span class="bar"><i style="width:${Math.max(4, Math.round(100 * (p.lines || 0) / maxLines))}%"></i></span>
+      <span class="stats num"><span><b>${p.lines ?? "–"}</b> lines</span><span><b>${p.in ?? 0}</b> in</span><span><b>${p.churn ?? 0}</b> commits</span>
+        <span class="marks">${(p.marks || []).map(markHtml).join("")}</span></span>
+    </button>`).join("");
+  D.callers.forEach((c) => nodes.set(c.id, { ...c, type: "caller" }));
+  D.uses.forEach((u) => nodes.set(u.id, { ...u, type: "use" }));
+  D.parts.forEach((p) => nodes.set(p.id, { ...p, type: "part" }));
+  const el = (id) => document.querySelector(`[data-id="${CSS.escape(id)}"]`);
+
+  const svg = $("edges"), mapEl = $("mapEl");
+  function draw() {
+    const box = mapEl.getBoundingClientRect();
+    if (!box.width || getComputedStyle(svg).display === "none") return;
+    svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
+    let out = "";
+    D.edges.forEach((e, i) => {
+      const a = el(e.from), b = el(e.to);
+      if (!a || !b) return;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const same = nodes.get(e.from)?.type === "part" && nodes.get(e.to)?.type === "part";
+      let x1 = ra.left + ra.width / 2 - box.left, y1 = ra.bottom - box.top;
+      let x2 = rb.left + rb.width / 2 - box.left, y2 = rb.top - box.top;
+      let d;
+      if (same) {
+        y1 = ra.top + ra.height / 2 - box.top; y2 = rb.top + rb.height / 2 - box.top;
+        x1 = x1 < x2 ? ra.right - box.left : ra.left - box.left; x2 = x1 < x2 ? rb.left - box.left : rb.right - box.left;
+        const lift = Math.min(70, Math.abs(x2 - x1) / 2.5 + 22);
+        d = `M${x1},${y1} C${x1},${y1 - lift} ${x2},${y2 - lift} ${x2},${y2}`;
+      } else {
+        if (y2 < y1) { y1 = ra.top - box.top; y2 = rb.bottom - box.top; }
+        const my = (y1 + y2) / 2;
+        d = `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`;
+      }
+      const w = (1 + Math.log2(1 + (e.n || 1))).toFixed(2);
+      out += `<path data-e="${i}" d="${d}" stroke-width="${w}" stroke-dasharray="${same ? "4 3" : ""}"/>`;
+      if ((e.n || 1) > 1) out += `<text data-e="${i}" x="${(x1 + x2) / 2 + 4}" y="${(y1 + y2) / 2 - (same ? 18 : 0)}">×${e.n}</text>`;
+    });
+    svg.innerHTML = out;
+    paint();
+  }
+
+  let selected = null;
+  function paint() {
+    document.querySelectorAll(".sel,.lit").forEach((n) => n.classList.remove("sel", "lit"));
+    mapEl.classList.toggle("focus", !!selected);
+    svg.querySelectorAll("[data-e]").forEach((p) => {
+      const e = D.edges[p.dataset.e];
+      const on = selected && (e.from === selected || e.to === selected);
+      p.classList.toggle("lit", !!on);
+      p.classList.toggle("dim", !!selected && !on);
+      if (on) { el(e.from)?.classList.add("lit"); el(e.to)?.classList.add("lit"); }
+    });
+    if (selected) { el(selected)?.classList.add("sel", "lit"); }
+    detail();
+  }
+
+  const label = (id) => { const n = nodes.get(id); return n ? (n.file || n.label) : id; };
+  function detail() {
+    const a = $("detail");
+    if (!selected) {
+      const hot = [...D.parts].filter((p) => p.in > 0).sort((x, y) => (y.in || 0) - (x.in || 0)).slice(0, 5);
+      a.innerHTML = `<h3>Most used</h3><table>${hot.map((p) => `<tr><td><code>${esc(p.file)}</code></td><td class="num">${p.in || 0} in</td></tr>`).join("")}</table>
+        <p class="hint">Select a part, caller or dependency to see its symbols, edges and line references. Esc clears.</p>`;
+      return;
+    }
+    const n = nodes.get(selected);
+    const ins = D.edges.filter((e) => e.to === selected), outs = D.edges.filter((e) => e.from === selected);
+    const list = (es, key) => es.length ? `<ul class="plain">${es.map((e) => `<li><code>${esc(label(e[key]))}</code>${(e.n || 1) > 1 ? ` <span class="num">×${e.n}</span>` : ""}</li>`).join("")}</ul>` : `<p class="hint">none</p>`;
+    let h = `<h2>${esc(n.file || n.label)}</h2>`;
+    if (n.type === "part") {
+      h += `<p>${esc(n.role)}</p><div class="stats num"><span><b>${n.lines ?? "–"}</b> lines</span><span><b>${n.in ?? 0}</b> in</span><span><b>${n.churn ?? 0}</b> commits</span><span class="marks">${(n.marks || []).map(markHtml).join("")}</span></div>`;
+      if (n.note) h += `<p>${esc(n.note)}</p>`;
+      if (n.symbols?.length) h += `<div><h3>Symbols</h3><table>${n.symbols.map((s) => `<tr><td><code>${esc(s.name)}</code> ${markHtml(s.mark)}<span class="ref">${esc(s.ref)}</span>${s.note ? `<span class="ref">${esc(s.note)}</span>` : ""}</td><td class="num">${s.in ?? 0} in</td></tr>`).join("")}</table></div>`;
+    } else {
+      if (n.detail) h += `<p>${esc(n.detail)}</p>`;
+      if (n.ref) h += `<p><code>${esc(n.ref)}</code></p>`;
+    }
+    h += `<div><h3>From</h3>${list(ins, "from")}</div><div><h3>To</h3>${list(outs, "to")}</div>`;
+    a.innerHTML = h;
+  }
+
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-id]");
+    if (b) { selected = selected === b.dataset.id ? null : b.dataset.id; paint(); }
+  });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && selected) { selected = null; paint(); } });
+
+  const s = D.summary || {};
+  const used = new Set(D.parts.flatMap((p) => [...(p.marks || []), ...(p.symbols || []).map((x) => x.mark)]).filter(Boolean));
+  $("foot").innerHTML = `
+    <div class="line"><span class="k">Does</span><span>${esc(s.does)}</span></div>
+    <div class="line"><span class="k">Surprise</span><span>${esc(s.surprise)}</span></div>
+    <div class="line"><span class="k">Risk</span><span>${esc(s.risk)}</span></div>
+    ${s.next?.length ? `<div class="next"><span class="k">Next</span>${s.next.map((x) => `<code>${esc(x)}</code>`).join("<span>·</span>")}</div>` : ""}
+    ${used.size ? `<div class="legend">${[...used].filter((m) => MARK[m]).map((m) => `<span>${markHtml(m)} ${MARK[m][2]}</span>`).join("")}</div>` : ""}`;
+
+  new ResizeObserver(draw).observe(mapEl);
+  if (document.fonts?.ready) document.fonts.ready.then(draw);
+  paint();
+  draw();
+})();
+</script>

@@ -1,0 +1,256 @@
+<title>UNIT close-up</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: an annotated listing. Dependency strip on top; the code on the left, sticky; notes on the right, each step tied to its line range. */
+:root {
+  --paper: #f5f6f8;
+  --sheet: #ffffff;
+  --ink: #18202c;
+  --muted: #5a6475;
+  --rule: #d6dbe3;
+  --accent: #2c56c9;
+  --accent-soft: #e4ebfb;
+  --warn: #b9480c;
+  --warn-soft: #fbeee4;
+  --ok: #1f7a4d;
+  --bad: #b42323;
+  --code-bg: #f9fafb;
+  --font-text: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-label: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f131a; --sheet: #161b24; --ink: #e5e9f0; --muted: #96a0b1; --rule: #2a3241;
+    --accent: #86a6ff; --accent-soft: #1d2840; --warn: #f0a04b; --warn-soft: #2e2216; --ok: #5fc98f; --bad: #f27878; --code-bg: #121720;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f131a; --sheet: #161b24; --ink: #e5e9f0; --muted: #96a0b1; --rule: #2a3241;
+  --accent: #86a6ff; --accent-soft: #1d2840; --warn: #f0a04b; --warn-soft: #2e2216; --ok: #5fc98f; --bad: #f27878; --code-bg: #121720;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 14px/1.5 var(--font-text);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px 28px;
+}
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+code, .mono { font-family: var(--font-code); font-size: 12.5px; }
+.num { font-variant-numeric: tabular-nums; }
+.k { font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+
+header { display: grid; gap: 4px; }
+h1 { margin: 0; font: 500 19px/1.3 var(--font-code); overflow-wrap: anywhere; text-wrap: balance; }
+.sig { font-family: var(--font-code); font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.job { margin: 2px 0 0; max-width: 70ch; }
+
+.deps { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; }
+.deps .side { display: grid; gap: 6px; }
+.deps .side.out { justify-items: start; }
+.deps .side.in { justify-items: end; text-align: right; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.side.in .chips { justify-content: flex-end; }
+.chip { display: inline-flex; gap: 6px; align-items: baseline; max-width: 100%; overflow-wrap: anywhere; padding: 3px 8px; border: 1px solid var(--rule); border-radius: 4px; font-family: var(--font-code); font-size: 12px; }
+.chip .t { font: 600 10px/1 var(--font-label); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.chip .n { color: var(--muted); }
+.unit { font-family: var(--font-code); font-size: 13px; font-weight: 500; padding: 7px 12px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); white-space: nowrap; }
+.arrow { color: var(--muted); font-family: var(--font-code); }
+
+.body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.code { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px;
+  max-height: calc(100vh - 32px); overflow: auto; }
+.code-head { position: sticky; top: 0; display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; background: var(--code-bg); border-bottom: 1px solid var(--rule); z-index: 1; }
+pre { margin: 0; padding: 6px 0; font: 12.5px/1.6 var(--font-code); tab-size: 4; }
+.ln { display: grid; grid-template-columns: 4.2em 4px minmax(0, 1fr); }
+.ln .no { text-align: right; padding-right: 10px; color: var(--muted); user-select: none; font-variant-numeric: tabular-nums; }
+.ln .gut { background: transparent; }
+.ln .src { white-space: pre; padding: 0 12px 0 8px; }
+.ln.in-chunk .gut { background: var(--rule); }
+.ln.hl { background: var(--accent-soft); }
+.ln.hl .gut { background: var(--accent); }
+.ln.flag .gut { background: var(--warn); }
+.ln .com { color: var(--muted); font-style: italic; }
+.ln .str { color: var(--ok); }
+
+.notes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+section.card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+section.card > .k { margin-bottom: 2px; }
+ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.step { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); gap: 10px; padding: 6px 8px; border-radius: 4px; cursor: pointer; border: 1px solid transparent; }
+.step:hover, .step:focus-visible, .step.on { background: var(--accent-soft); }
+.step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.step .rng { font-family: var(--font-code); font-size: 12px; color: var(--accent); padding-top: 1px; }
+.step b { font-weight: 600; }
+.step p { margin: 2px 0 0; color: var(--ink); }
+
+.why { display: grid; gap: 10px; }
+.why .item { display: grid; gap: 3px; }
+.why .choice { font-weight: 600; }
+.why blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--rule); color: var(--ink); }
+.why .src { font-family: var(--font-code); font-size: 11.5px; color: var(--muted); }
+.tag { font: 600 10px/1 var(--font-label); text-transform: uppercase; letter-spacing: .08em; padding: 3px 6px; border-radius: 3px; border: 1px solid currentColor; }
+.tag.guess { color: var(--warn); }
+.tag.none { color: var(--bad); }
+.tag.proven { color: var(--ok); }
+.tag.unproven { color: var(--warn); }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); padding: 0 0 6px; }
+td { padding: 6px 0; border-top: 1px solid var(--rule); vertical-align: top; }
+td + td, th + th { padding-left: 12px; }
+td code { font-size: 12px; }
+ul.list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.edge { color: var(--ink); }
+.edge code { color: var(--warn); }
+.ran pre { background: var(--code-bg); border: 1px solid var(--rule); border-radius: 4px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ran .cmd { font-family: var(--font-code); font-size: 12.5px; }
+.next { color: var(--muted); }
+
+@media (max-width: 860px) {
+  .body { grid-template-columns: minmax(0, 1fr); }
+  .code { position: static; max-height: 60vh; }
+  .deps { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .deps .side { width: 100%; }
+  .deps .side.in { justify-items: start; text-align: left; }
+  .side.in .chips { justify-content: flex-start; }
+  .arrow { transform: rotate(90deg); }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<!-- Fill this block. Keep it valid JSON; write "<\/" for any "</" inside strings. Omit any key with nothing real in it. -->
+<script type="application/json" id="unit">
+{
+  "file": "notify/send.py",
+  "start": 19,
+  "name": "send",
+  "signature": "def send(user_id, kind, body) -> bool",
+  "job": "Delivers one notification: drops it if muted, stores it, then emails it with up to three retries.",
+  "commit": "6c38e1e",
+  "callers": [{"label": "chat/handler.py:on_message", "n": 3}, {"label": "jobs/digest.py:run", "n": 1}],
+  "out": [
+    {"kind": "call", "label": "prefs.is_muted"},
+    {"kind": "call", "label": "_validate"},
+    {"kind": "call", "label": "template.render"},
+    {"kind": "db", "label": "INSERT notifications"},
+    {"kind": "http", "label": "POST email.example.com"},
+    {"kind": "sleep", "label": "time.sleep, up to ~7s"}
+  ],
+  "code": "def _validate(body):\n    \"\"\"Check the body is safe to send.\"\"\"\n    return body.strip()\n\n\ndef send(user_id, kind, body):\n    \"\"\"Deliver one notification to a user on every channel they allow.\"\"\"\n    if is_muted(user_id, kind):\n        return False\n    body = _validate(body)\n    conn = sqlite3.connect(DB)\n    conn.execute(\"INSERT INTO notifications(user_id, kind, body) VALUES (?, ?, ?)\",\n                 (user_id, kind, body))\n    conn.commit()\n    for attempt in range(3):\n        try:\n            _post({\"to\": user_id, \"html\": render(kind, body)})\n            return True\n        except OSError:\n            time.sleep(2 ** attempt + random.uniform(0, 1))\n    return False",
+  "flags": [21, 29, 38],
+  "steps": [
+    {"from": 26, "to": 27, "title": "Muted? stop.", "text": "Returns False before any write; muted sends leave no row."},
+    {"from": 28, "to": 28, "title": "\"Validate\" the body", "text": "_validate only strips whitespace (line 21). No length or HTML check."},
+    {"from": 29, "to": 32, "title": "Store the row", "text": "INSERT and commit before delivery. The connection is never closed."},
+    {"from": 33, "to": 38, "title": "Email with retry", "text": "3 attempts, sleeping 2^n + jitter seconds after each OSError, including after the last one."},
+    {"from": 39, "to": 39, "title": "Give up", "text": "Returns False; the stored row still says nothing about failure."}
+  ],
+  "assumptions": [
+    {"text": "body is safe HTML", "by": null},
+    {"text": "body is a str (has .strip)", "by": "chat/handler.py:6 passes msg[\"text\"]"},
+    {"text": "notifications table exists", "by": null},
+    {"text": "caller can block ~10s", "by": null}
+  ],
+  "why": [
+    {"choice": "Jittered exponential backoff", "quote": "every worker retried in lockstep the moment SES came back and tripped its rate limit again (INC-412)", "source": "6c38e1e"},
+    {"choice": "Exactly 3 attempts", "quote": "SES documents 3 as its recommended maximum", "source": "6c38e1e"},
+    {"choice": "Row written before delivery", "guess": "Keeps a record even when email fails; the record doesn't say."}
+  ],
+  "edges": [
+    "<code>_validate</code> is named like a check but only strips; render() inserts body unescaped.",
+    "Sleeps after the final failed attempt, adding ~4s for nothing.",
+    "HTTPError is an OSError, so 4xx responses are retried too."
+  ],
+  "open": ["Should a failed send update the stored row?"],
+  "ran": {"cmd": "python3 -B -c 'from notify.send import _validate; print(repr(_validate(\"<b>x</b>  \")))'", "output": "'<b>x</b>'", "verdict": "proven", "step": 4, "claim": "_validate does not escape HTML"},
+  "next": "v:blast-radius before changing the retry; v:fence on the write-before-send order"
+}
+</script>
+
+<div class="wrap">
+  <header id="head"></header>
+  <div class="deps" id="deps"></div>
+  <div class="body">
+    <div class="code" id="code"></div>
+    <div class="notes" id="notes"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const U = JSON.parse(document.getElementById("unit").textContent);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // edges may carry <code>…</code> for identifiers; everything else is escaped
+  const rich = (s) => esc(s).replace(/&lt;code&gt;(.*?)&lt;\/code&gt;/g, "<code>$1</code>");
+  const lines = (U.code || "").replace(/\n$/, "").split("\n");
+  const start = U.start || 1, end = start + lines.length - 1;
+
+  $("head").innerHTML = `
+    <span class="k">Close-up${U.commit ? ` · @ ${esc(U.commit)}` : ""}</span>
+    <h1>${esc(U.file)}:${start}${end > start ? "–" + end : ""}${U.name ? ` · ${esc(U.name)}` : ""}</h1>
+    ${U.signature ? `<div class="sig">${esc(U.signature)}</div>` : ""}
+    ${U.job ? `<p class="job">${esc(U.job)}</p>` : ""}`;
+
+  const chip = (c) => `<span class="chip">${c.kind ? `<span class="t">${esc(c.kind)}</span>` : ""}${esc(c.label)}${c.n > 1 ? `<span class="n num">×${c.n}</span>` : ""}</span>`;
+  $("deps").innerHTML = `
+    <div class="side in"><span class="k">Called by</span><div class="chips">${(U.callers || []).map(chip).join("") || '<span class="chip">none found</span>'}</div></div>
+    <div style="display:flex;gap:10px;align-items:center"><span class="arrow">→</span><span class="unit">${esc(U.name || U.file)}</span><span class="arrow">→</span></div>
+    <div class="side out"><span class="k">Uses and touches</span><div class="chips">${(U.out || []).map(chip).join("")}</div></div>`;
+
+  const ext = (U.file || "").split(".").pop();
+  const comment = ["py", "rb", "sh", "yaml", "yml", "toml"].includes(ext) ? /(#.*)$/ : /(\/\/.*)$/;
+  const paint = (src) => {
+    let h = esc(src);
+    h = h.replace(/(&quot;(?:[^&]|&(?!quot;))*?&quot;|&#39;(?:[^&]|&(?!#39;))*?&#39;)/g, '<span class="str">$1</span>');
+    const m = src.match(comment);
+    if (m && !/["'`]/.test(src.slice(0, m.index))) h = esc(src.slice(0, m.index)) + `<span class="com">${esc(m[1])}</span>`;
+    return h;
+  };
+  const inChunk = new Set();
+  (U.steps || []).forEach((s) => { for (let n = s.from; n <= s.to; n++) inChunk.add(n); });
+  const flags = new Set(U.flags || []);
+  $("code").innerHTML = `<div class="code-head"><span class="mono">${esc(U.file)}</span><span class="k num">${lines.length} lines</span></div>
+    <pre>${lines.map((l, i) => { const n = start + i; return `<div class="ln${inChunk.has(n) ? " in-chunk" : ""}${flags.has(n) ? " flag" : ""}" data-n="${n}"><span class="no">${n}</span><span class="gut"></span><span class="src">${paint(l) || " "}</span></div>`; }).join("")}</pre>`;
+
+  const card = (title, inner) => inner ? `<section class="card"><span class="k">${title}</span>${inner}</section>` : "";
+  const steps = (U.steps || []).map((s, i) => `<li class="step" tabindex="0" data-i="${i}"><span class="rng num">${s.from}${s.to > s.from ? "–" + s.to : ""}</span><div><b>${esc(s.title)}</b>${s.text ? `<p>${esc(s.text)}</p>` : ""}</div></li>`).join("");
+  const why = (U.why || []).map((w) => `<div class="item"><span class="choice">${esc(w.choice)}</span>${w.quote ? `<blockquote>“${esc(w.quote)}”</blockquote><span class="src">${esc(w.source)}</span>` : `<span><span class="tag guess">guess</span> ${esc(w.guess)}</span>`}</div>`).join("");
+  const assume = (U.assumptions || []).length ? `<table><thead><tr><th>Assumes</th><th>Made true by</th></tr></thead><tbody>${U.assumptions.map((a) => `<tr><td>${esc(a.text)}</td><td>${a.by ? `<code>${esc(a.by)}</code>` : '<span class="tag none">nothing found</span>'}</td></tr>`).join("")}</tbody></table>` : "";
+  const edges = (U.edges || []).length ? `<ul class="list">${U.edges.map((e) => `<li class="edge">${rich(e)}</li>`).join("")}</ul>` : "";
+  const open = (U.open || []).length ? `<ul class="list">${U.open.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>` : "";
+  const r = U.ran;
+  const ran = r ? `<div class="ran" style="display:grid;gap:6px">${r.claim ? `<span>${esc(r.claim)} <span class="tag ${r.verdict === "proven" ? "proven" : "unproven"}">${esc(r.verdict)}${r.step ? ` · step ${r.step}` : ""}</span></span>` : ""}<span class="cmd">$ ${esc(r.cmd)}</span>${r.output ? `<pre>${esc(r.output)}</pre>` : ""}</div>` : "";
+  $("notes").innerHTML = card("How it works", steps && `<ol class="steps">${steps}</ol>`) + card("Why it's like this", why && `<div class="why">${why}</div>`) +
+    card("Assumptions", assume) + card("Sharp edges", edges) + card("Open questions", open) + card("What I ran", ran) +
+    (U.next ? `<p class="next"><span class="k">Next</span> ${esc(U.next)}</p>` : "");
+
+  const codeEl = $("code");
+  function light(i, scroll) {
+    document.querySelectorAll(".ln.hl, .step.on").forEach((n) => n.classList.remove("hl", "on"));
+    if (i == null) return;
+    const s = U.steps[i];
+    document.querySelector(`.step[data-i="${i}"]`)?.classList.add("on");
+    for (let n = s.from; n <= s.to; n++) codeEl.querySelector(`.ln[data-n="${n}"]`)?.classList.add("hl");
+    const first = codeEl.querySelector(`.ln[data-n="${s.from}"]`);
+    if (scroll && first) {
+      const top = first.offsetTop - codeEl.clientHeight / 3;
+      codeEl.scrollTo({ top: Math.max(0, top), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  }
+  document.querySelectorAll(".step").forEach((el) => {
+    el.addEventListener("mouseenter", () => light(+el.dataset.i, true));
+    el.addEventListener("focus", () => light(+el.dataset.i, true));
+    el.addEventListener("click", () => light(+el.dataset.i, true));
+  });
+  document.querySelector(".steps")?.addEventListener("mouseleave", () => light(null));
+})();
+</script>
