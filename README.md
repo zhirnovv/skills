@@ -21,6 +21,7 @@ Every verse loads them as `v:<skill>`.
 | `decide` | Records a project decision with its basis and rejected options; commits carry `Decision: D-NNN`. |
 | `drift` | Records a change of course as a new decision superseding the old one. |
 | `finalize` | Promotes lasting decisions to knowledge, restacks the branch into deployable chunks, strips trailers, proves the tree is unchanged. |
+| `review` | Works through the open threads on the branch's vr review page (answers questions, fixes requested changes, runs scoped checks, replies and resolves through `vr`); `/v:review review` reviews the branch and opens threads instead. |
 
 Research skills share `references/how-sure.md` (the proof ladder);
 `fence` and `narrow-down` share `references/history.md` (line to commit). They read
@@ -34,6 +35,38 @@ with typed links; `references/kb.md` has the format. `bin/v-kb` is on
 PATH wherever the plugin loads: `index`, `show`, `trace`, `backlinks`,
 `find`, `new`, `start`, `commits`, `stale`, `check`, `rename`. It needs
 Python 3, standard library only.
+
+## Branch review: `vr`
+
+`vr` is a review page for a branch, GitHub "Files changed" style: the diff
+of a worktree against its merge-base with `ed/develop` (uncommitted and
+untracked edits included), a commit picker, and threads on line ranges
+that you and Claude both write and resolve. `bin/vr` is on PATH wherever
+the plugin loads; it needs Python 3, standard library only. The page loads
+`@pierre/diffs` from jsDelivr.
+
+```sh
+vr open            # start the server (port 4800, VR_PORT) and print the URL for this worktree
+vr status | vr stop
+vr list --open     # threads in the terminal; also show, comment, reply, resolve, reopen, repin, discard, ask, check, restore
+```
+
+- **Threads** are Markdown files in `<worktree>/project/reviews/<branch>/threads/`
+  (gitignored in zen), mirrored to `~/.local/share/vr/archive/` so they
+  survive `git worktree remove` (`vr restore <key>`). Server pid and log:
+  `~/.local/state/vr/`.
+- **Pins.** A thread remembers the commit it was written on. If that commit
+  leaves the branch (rebase, amend) the thread is an *orphan*, and if its
+  lines changed since, it's *outdated*. If both the commit and the code
+  are gone, it's *lost*. **Update** in the thread panel repins orphans
+  whose code is unchanged, then asks Claude to repin, discard or keep each
+  of the rest. Resolving stays your call, or Verify's.
+- **Ask Claude** on a thread runs a headless `claude -p` in Answer or Fix
+  mode. Fix edits the worktree, never commits, and is marked unverified.
+- **`/v:review`** in a terminal session works through the open threads
+  (sent ones first) and replies through `vr`; `/v:review review` reviews
+  the branch and leaves threads. `vr/DESIGN.md` has the design,
+  `vr/CONTRACT.md` the module APIs.
 
 ## Agents
 

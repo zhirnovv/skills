@@ -1,0 +1,6 @@
+#!/bin/sh
+# vr: local branch review (server + CLI). Runs `python3 -m vr` from the plugin
+# root next to this shim (resolved through symlinks). See vr/DESIGN.md.
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+root=$(cd "$(dirname "$self")/.." && pwd -P) || exit 1
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m vr "$@"

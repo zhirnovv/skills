@@ -1,0 +1,498 @@
+// Loading from the server: worktrees, log, diff, threads; the start-up and
+// Refresh paths; history navigation between views.
+
+import { $, h, put, retryBtn } from './dom.js';
+import { get, setOnGone, resetEpoch } from './api.js';
+import { S, store, filterKey, readUrl, writeUrl, emit } from './state.js';
+import { shortSha, baseName, normPath } from './fmt.js';
+import { toast, toastError } from './toast.js';
+import { renderWorktrees, renderCompare, renderCommits, resetCommitAnchor, seedCommitAnchor } from './controls.js';
+import { buildFiles, destroyFile } from './files.js';
+import { renderTree } from './tree.js';
+import { setThreads, renderPanel } from './panel.js';
+import { closeDraft } from './composer.js';
+import { shelve, unsentTexts } from './unsent.js';
+import { setHot } from './ranges.js';
+import { connectEvents, ensureEvents, closeEvents, loadJobs } from './live.js';
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// /api/diff parameters for the current compare mode; extra adds e.g. path.
+export function diffQuery(extra) {
+  return {
+    wt: S.wt,
+    mode: S.mode,
+    from: S.mode === 'commits' ? S.from : null,
+    to: S.mode === 'commits' ? S.to : null,
+    ...extra,
+  };
+}
+
+function setTitle() {
+  const w = S.worktrees.find((x) => x.path === S.wt);
+  document.title = `vr · ${w ? w.name : ''}`;
+}
+
+// --- start-up -------------------------------------------------------------------
+
+// The first load: the worktree list decides which worktree shows, then
+// live updates, jobs, log and diff. When the list fails nothing else can
+// load: the status says why and offers a retry (Refresh does the same).
+export async function start() {
+  const status = $('#diff-status');
+  put(status, 'Loading…');
+  status.hidden = false;
+  try {
+    await loadWorktrees();
+  } catch (e) {
+    const why = e.status ? `The vr server could not list worktrees: ${e.message}` : `${cap(e.message)}.`;
+    put(status, h('div', null, why), retryBtn(start));
+    return;
+  }
+  renderPanel(); // 'Loading threads…' until the list arrives
+  connectEvents();
+  loadJobs();
+  await Promise.all([loadLog(), loadDiff()]);
+}
+
+// The worktree list first: when it no longer holds S.wt that answer
+// decides what shows, not a 4xx from the log or diff. The loading note
+// shows at once, not only once the list is in (a slow server would leave
+// the click looking dead).
+export async function refresh() {
+  if (!S.worktrees.length) return start(); // the first load never got through
+  if (S.gone) return recheckGone();
+  ensureEvents();
+  showLoading();
+  let ok;
+  try {
+    ok = await refreshWorktrees({ report: true });
+  } catch (e) {
+    // The server did not answer the list: it would not answer the rest.
+    // A diff on screen stays; else the pane says it, with a Retry.
+    if (!S.diff) return setStatus(h('div', null, `Could not refresh: ${e.message}`), retryBtn(refresh));
+    showDiffState();
+    toastError('Could not refresh', e);
+    return;
+  }
+  if (ok) await Promise.all([loadLog(), loadDiff({ keepScroll: true })]);
+}
+
+// --- worktrees ------------------------------------------------------------------
+
+async function fetchWorktrees() {
+  const d = await get('/api/worktrees');
+  S.worktrees = d.worktrees.filter((w) => w.exists !== false);
+  S.repo = d.repo;
+  S.home = d.home || null;
+  S.baseRef = d.baseRef || S.baseRef;
+  return d.worktrees;
+}
+
+// The worktree to show when the URL names none, or one that is not there:
+// the one `vr open` started the server for (S.home), else the main
+// checkout when it is on a branch to review, else any worktree on one
+// (S.worktrees lists only those on disk), else the first.
+function fallbackWt() {
+  const ws = S.worktrees;
+  const review = (w) => w.branch && w.branch !== S.baseRef && !S.baseRef.endsWith('/' + w.branch);
+  return ws.find((w) => w.path === S.home) || ws.find((w) => w.path === S.repo && review(w))
+    || ws.find(review) || ws[0] || null;
+}
+
+// The listed worktree (of list) a path names: written any way (normPath),
+// or a directory inside it (the innermost worktree holding it).
+function wtFor(list, path) {
+  const p = normPath(path);
+  if (!p) return null;
+  let best = null;
+  for (const w of list) {
+    if (w.path === p) return w;
+    if (p.startsWith(w.path + '/') && (!best || w.path.length > best.path.length)) best = w;
+  }
+  return best;
+}
+
+// Lists the worktrees and settles S.wt: the URL's when it names a listed
+// worktree on disk (the URL is then corrected to its plain path, without
+// a word), else a fallback (in its default view), with a toast naming
+// what was asked for.
+async function loadWorktrees() {
+  const all = await fetchWorktrees();
+  const want = S.wt;
+  const w = want && wtFor(all, want);
+  if (w && w.exists !== false) {
+    if (w.path !== want) {
+      S.wt = w.path;
+      writeUrl();
+    }
+  } else {
+    const to = fallbackWt();
+    S.wt = to && to.path;
+    // The URL's view (a commit, a range) belongs to the worktree asked for.
+    S.mode = 'worktree';
+    S.from = S.to = null;
+    if (want && to) {
+      toast(w
+        ? `${w.name} no longer exists on disk (its threads stay in the vr archive); showing ${to.name}`
+        : `No worktree of this repo at ${want}; showing ${to.name}`);
+    }
+    writeUrl();
+  }
+  renderWorktrees();
+  setTitle();
+}
+
+// Branch names and the list after a git change, a reconnect or a
+// Refresh, checking S.wt against it: deleted on disk is worktreeGone, and
+// so is no longer listed by the same repo (`git worktree remove`); not
+// listed because the server now serves another repo falls back to a
+// listed worktree with a toast, as start-up does. False when S.wt was
+// not good (the notice or the fallback has taken over); true otherwise,
+// also when the list could not be fetched (the next load reports the
+// server), unless report: then that failure is thrown (Refresh says it
+// at once, not after the diff's own timeout).
+export async function refreshWorktrees({ report = false } = {}) {
+  const wt = S.wt, repo = S.repo;
+  let all;
+  try {
+    all = await fetchWorktrees();
+  } catch (e) {
+    if (report) throw e;
+    return true;
+  }
+  if (wt !== S.wt) return false; // another call settled it meanwhile
+  const st = wt ? settleWorktree(all, repo) : 'ok';
+  if (st === 'gone' || (st === 'removed' && !S.gone)) {
+    worktreeGone('', { removed: st === 'removed' });
+    return false;
+  }
+  const to = st === 'other' && !S.gone && fallbackWt();
+  if (to) {
+    toast(`The vr server now serves ${baseName(S.repo)}, not ${baseName(repo)}; showing ${to.name}`);
+    switchWorktree(to.path, { push: false, why: `The vr server now serves ${baseName(S.repo)}` });
+    return false;
+  }
+  renderWorktrees();
+  setTitle();
+  return true;
+}
+
+// What a fresh worktree list (all) says about S.wt: 'ok' (listed, on
+// disk), 'gone' (listed, deleted on disk), 'removed' (no longer listed
+// while the server still serves repo: `git worktree remove`) or 'other'
+// (not listed: the server now serves another repo).
+function settleWorktree(all, repo = S.repo) {
+  const w = all.find((x) => x.path === S.wt);
+  if (w) return w.exists === false ? 'gone' : 'ok';
+  return S.repo === repo ? 'removed' : 'other';
+}
+
+// --- log ------------------------------------------------------------------------
+
+export async function loadLog() {
+  const wt = S.wt;
+  const prev = S.log;
+  let log;
+  try {
+    log = await get('/api/log', { wt }, { latest: 'log' });
+  } catch (e) {
+    if (e.quiet) return;
+    S.log = { wt, commits: [], error: e.message };
+    renderCommits();
+    return;
+  }
+  S.log = log;
+  noteLostPick(prev, log);
+  seedCommitAnchor();
+  renderCommits();
+}
+
+// In commits mode, a picked commit that the new log no longer has (an
+// amend, a rebase) still shows; say so once.
+function noteLostPick(prev, log) {
+  if (S.mode !== 'commits' || !prev || !prev.commits || prev.wt !== log.wt) return;
+  const had = (sha) => prev.commits.some((c) => c.sha === sha);
+  const has = (sha) => log.commits.some((c) => c.sha === sha);
+  const lost = [...new Set([S.to, S.from])].filter((sha) => sha && had(sha) && !has(sha));
+  if (lost.length) {
+    toast(`${lost.map(shortSha).join(', ')} left the branch (amended or rebased); the diff still shows the old commit`, '', null, { key: 'lost-pick' });
+  }
+}
+
+// --- diff -----------------------------------------------------------------------
+
+// The view the diff on screen belongs to; a failed switch goes back to it.
+let shown = null; // {mode, from, to}
+
+function setStatus(...kids) {
+  const status = $('#diff-status');
+  status.classList.remove('busy');
+  put(status, ...kids);
+  status.hidden = !kids.length;
+}
+
+// With a diff on screen the loading note is a small pill kept in view
+// (sticky) over it; without one it is the pane's placeholder.
+function showLoading() {
+  const status = $('#diff-status');
+  put(status, 'Loading diff…');
+  status.classList.toggle('busy', S.files.length > 0);
+  status.hidden = false;
+}
+
+function showDiffState() {
+  if (S.files.length) setStatus();
+  else setStatus('No changes in this view.');
+}
+
+// push: the load shows a view the user picked; it gets a history entry
+// once it loaded (a failed switch leaves no entry behind).
+export async function loadDiff({ keepScroll, push } = {}) {
+  if (!push) writeUrl();
+  renderCompare();
+  renderCommits(); // the selection may have changed (a pick, a compare mode)
+  showLoading();
+  let d;
+  try {
+    d = await get('/api/diff', diffQuery(), { latest: 'diff' });
+  } catch (e) {
+    return e.quiet ? undefined : diffFailed(e);
+  }
+  S.gone = null; // a worktree that came back
+  S.diffError = null;
+  S.since = d.since || null; // null after a server restart: the snapshot was in memory
+  if (d.mode === 'commits' && d.to) {
+    // The server's full shas: the picker matches its rows by them, and a
+    // bare ?mode=commits becomes the HEAD commit it showed.
+    S.from = d.from;
+    S.to = d.to;
+    seedCommitAnchor();
+  }
+  writeUrl({ push });
+  shown = { mode: S.mode, from: S.from, to: S.to };
+  const broken = S.files.some((f) => f.broken);
+  const same = !broken && S.diff && S.diff.base === d.base && S.diff.target === d.target && S.diff.patch === d.patch && S.diff.mode === d.mode;
+  S.diff = d;
+  renderCompare();
+  renderCommits();
+  if (!same) buildFiles(keepScroll);
+  showDiffState();
+  await loadThreads();
+}
+
+// Each failure shows once: as a toast over a diff that stays on screen,
+// or as the placeholder when there is none.
+async function diffFailed(e) {
+  // The server refused the view itself (no Fix has run for 'since', an
+  // unknown commit): show the worktree instead.
+  if (S.mode !== 'worktree' && e.status >= 400 && e.status < 500) {
+    toast(`${cap(e.message)}; showing worktree`);
+    S.mode = 'worktree';
+    S.from = S.to = null;
+    return loadDiff();
+  }
+  // A worktree view refused: the server may no longer know the worktree
+  // (refreshWorktrees then says so and falls back).
+  if (e.status >= 400 && e.status < 500 && !(await refreshWorktrees())) return;
+  if (S.diff && shown) {
+    // A failed switch (or refresh): keep the diff on screen and its labels.
+    S.mode = shown.mode;
+    S.from = shown.from;
+    S.to = shown.to;
+    writeUrl();
+    renderCompare();
+    renderCommits();
+    showDiffState();
+    toastError('Could not load the diff', e);
+    return;
+  }
+  setStatus(h('div', null, `Could not load the diff: ${e.message}`),
+    retryBtn(() => loadDiff()));
+  // The panel still lists the threads, saying they are not placed (the
+  // tree shows nothing rather than '0 files').
+  S.diffError = e.message;
+  renderTree();
+  loadThreads();
+}
+
+// Back / forward: show the view the URL names.
+export function applyUrl() {
+  const wt = S.wt;
+  const note = readUrl();
+  if (note) toast(note);
+  if (!S.wt) S.wt = wt;
+  if (S.wt !== wt) return switchWorktree(S.wt, { push: false, mode: S.mode, from: S.from, to: S.to });
+  return loadDiff({ keepScroll: false });
+}
+
+// --- threads --------------------------------------------------------------------
+
+// One threads load at a time. A call made while one is in flight returns
+// that load's promise, which fetches again before it settles, so
+// `await loadThreads()` always means S.threads reflects a fetch that started
+// after the call. A load for a view that is gone (resetView) is dropped
+// (api.js latest). Without a diff (it failed to load) the threads are read
+// against the worktree.
+let inflight = null, again = false;
+export function loadThreads() {
+  if (inflight) {
+    again = true;
+    return inflight;
+  }
+  inflight = (async () => {
+    try {
+      do {
+        again = false;
+        await fetchThreads();
+      } while (again);
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
+}
+
+// A load asked against a diff that another has replaced meanwhile (a
+// reconnect, a git change) is dropped, its error too ('unknown target'
+// for a tree the restarted server no longer has): the new diff's own
+// load follows.
+async function fetchThreads() {
+  const wt = S.wt, diff = S.diff;
+  if (!wt) return;
+  let d;
+  try {
+    d = await get('/api/threads', { wt, target: diff && diff.target, base: diff && diff.base }, { latest: 'threads' });
+  } catch (e) {
+    if (e.quiet || S.diff !== diff) return;
+    // Before the first list the panel shows the error; after, a toast.
+    if (!S.threadsLoaded) {
+      S.threadsError = e.message;
+      renderPanel();
+    } else {
+      toastError('Could not load threads', e, { key: 'threads' });
+    }
+    return;
+  }
+  if (S.diff !== diff) return;
+  // A worktree's first list brings back its own filter.
+  if (!S.threadsLoaded) S.filter = store.get(filterKey(wt), 'open');
+  S.threadsLoaded = true;
+  S.threadsError = null;
+  S.otherReviews = d.others || [];
+  setThreads(d.threads);
+}
+
+// --- worktree switch ------------------------------------------------------------
+
+// The worktree was deleted on disk (the server answers 410 for it: api.js
+// hands any 410 here, or
+// the list says so), or removed from the repo's worktrees (removed: `git
+// worktree remove`; the list no longer has it). Its view goes, but the
+// page keeps naming it (picker, URL, title) until the user picks another:
+// the notice offers the fallback, and Refresh only checks again. Text
+// typed and not sent goes to the unsent shelf, not dropped. The threads
+// panel says where the threads are; the event stream stops (it would
+// only answer 410).
+async function worktreeGone(msg, { removed = false } = {}) {
+  if (S.gone) {
+    setStatus(goneEl); // a load put its 'Loading…' over the notice
+    return;
+  }
+  const name = baseName(S.wt || '') || 'This worktree';
+  const what = removed ? `${name} was removed from this repo's worktrees` : `${name} no longer exists on disk`;
+  resetView(what);
+  S.gone = { name, what, removed, msg: msg || '' };
+  closeEvents();
+  renderCompare();
+  renderCommits();
+  renderTree();
+  renderPanel();
+  renderWorktrees();
+  const offer = h('div', { class: 'gone-offer' });
+  goneEl = h('div', { class: 'gone' },
+    h('div', { title: msg || '' }, `${what}. Its threads stay in the vr archive.`),
+    offer);
+  setStatus(goneEl);
+  try {
+    await fetchWorktrees(); // S.wt stays: the user decides
+  } catch {
+    return;
+  }
+  renderWorktrees();
+  const next = fallbackWt();
+  if (next && S.gone) put(offer, h('button', { class: 'btn sm', onclick: () => switchWorktree(next.path) }, `Open ${next.name}`));
+}
+let goneEl = null;
+setOnGone(worktreeGone);
+
+// Refresh while the gone notice shows: back on disk reloads it, else a toast.
+async function recheckGone() {
+  let all;
+  try {
+    all = await fetchWorktrees();
+  } catch (e) {
+    toastError('Could not list worktrees', e);
+    return;
+  }
+  if (settleWorktree(all) === 'ok') return switchWorktree(S.wt, { push: false });
+  renderWorktrees();
+  toast(`${S.gone.name} is still not there`, '', null, { key: 'gone' });
+}
+
+// Drop everything that belonged to the old view: the draft, the open
+// thread and cursors, hover tints, files, folders, cards, the log, the
+// tree filter, the commit anchor; in-flight loads for the old view are
+// ignored. Text typed and not sent goes to the unsent shelf, with why
+// (what happened to the view).
+function resetView(why) {
+  shelve(unsentTexts(), why);
+  closeDraft();
+  setHot('mouse', null);
+  setHot('key', null);
+  S.openThread = S.cursorId = S.stickyThread = null;
+  S.stickyTop = false;
+  for (const f of S.files) destroyFile(f);
+  S.files = [];
+  S.byPath = new Map();
+  for (const c of S.cards.values()) c.el.remove();
+  S.cards.clear();
+  S.threads = [];
+  S.byId = new Map();
+  S.threadsLoaded = false;
+  S.otherReviews = [];
+  S.threadsError = null;
+  S.panelOnly = [];
+  S.folders = null;
+  S.commonDir = '';
+  S.diff = null;
+  S.log = null;
+  S.since = null;
+  S.diffError = null;
+  S.jobs.clear();
+  shown = null;
+  put($('#files'));
+  put($('#tree'));
+  $('#tree-filter').value = '';
+  resetCommitAnchor();
+  resetEpoch();
+  emit('reset');
+  renderPanel();
+}
+
+// push: false when history navigation (Back) is what switched. why: what
+// the unsent shelf says about text left in the old view.
+export async function switchWorktree(wt, { push = true, mode = 'worktree', from = null, to = null, why } = {}) {
+  resetView(why || `Typed in ${baseName(S.wt || '') || 'the last worktree'}`);
+  S.gone = null;
+  S.wt = wt;
+  S.mode = mode;
+  S.from = from;
+  S.to = to;
+  renderWorktrees();
+  setTitle();
+  writeUrl({ push }); // the old view is gone either way: no going back to it on failure
+  connectEvents();
+  loadJobs();
+  await Promise.all([loadLog(), loadDiff()]);
+}

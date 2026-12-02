@@ -14,7 +14,7 @@ from datetime import date
 
 LINK_KEYS = ("based-on", "supersedes", "implements")
 LIST_KEYS = LINK_KEYS + ("code",)
-PROJECT_DIRS = ("inbox", "research", "decisions", "specs", "mockups", "journal", "frozen")
+PROJECT_DIRS = ("inbox", "research", "decisions", "specs", "mockups", "journal", "frozen", "reviews")
 CLAUDE_MARK = "<!-- v-kb -->"
 CLAUDE_BLOCK = f"""{CLAUDE_MARK}
 ## Knowledge
