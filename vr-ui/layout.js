@@ -285,3 +285,58 @@ function setTreeShut(shut) {
   document.body.classList.toggle('tree-shut', shut);
   $('#tree-toggle').setAttribute('aria-expanded', String(!shut));
 }
+
+// --- the commit graph / file tree split (the left pane) ----------------------------
+
+// The graph section (#graph-box) is as tall as its rows, up to a cap:
+// 35% of the pane by default, or the height the split handle (#graph-split)
+// was dragged to (stored per browser). Arrow keys move it (Shift: bigger
+// steps), double-click resets. The section scrolls on its own beyond it.
+const GRAPH_MIN = 64;
+export function initGraphSplit() {
+  const box = $('#graph-box'), split = $('#graph-split');
+  if (!box || !split) return;
+  const set = (px, save) => {
+    const max = Math.max(GRAPH_MIN, window.innerHeight - 200);
+    const v = Math.round(Math.max(GRAPH_MIN, Math.min(max, px)));
+    box.style.maxHeight = v + 'px';
+    split.setAttribute('aria-valuenow', String(v));
+    if (save) store.set('graph-h', v);
+  };
+  const stored = store.get('graph-h', null);
+  if (typeof stored === 'number') set(stored, false);
+  split.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    split.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing-v');
+    const top = box.getBoundingClientRect().top;
+    let last = null;
+    const move = (ev) => { last = ev.clientY - top; set(last, false); };
+    const up = () => {
+      split.removeEventListener('pointermove', move);
+      split.removeEventListener('pointerup', up);
+      split.removeEventListener('pointercancel', up);
+      document.body.classList.remove('resizing-v');
+      if (last != null) set(last, true);
+    };
+    split.addEventListener('pointermove', move);
+    split.addEventListener('pointerup', up);
+    split.addEventListener('pointercancel', up);
+  });
+  split.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const step = e.shiftKey ? 64 : 16;
+    const cur = box.getBoundingClientRect().height;
+    const v = { ArrowUp: cur - step, ArrowDown: cur + step }[e.key];
+    if (v === undefined) return;
+    e.preventDefault();
+    e.stopPropagation(); // the key layer would move its cursor
+    set(v, true);
+  });
+  split.addEventListener('dblclick', () => {
+    store.del('graph-h');
+    box.style.maxHeight = '';
+    split.removeAttribute('aria-valuenow');
+  });
+}

@@ -114,7 +114,8 @@ class ResolveSpecial(unittest.TestCase):
         commit(wt, {})
         r = anchor.resolve(wt, a, gitx.head(wt))
         self.assertEqual((r["state"], r["lines"]), ("moved", [5, 5]))
-        self.assertIn("+++ b/new.go", gitx.diff(wt, gitx.merge_base(wt), "worktree"))
+        root = gitx.merge_base(wt, "no-such-base")  # unknown base: the root commit
+        self.assertIn("+++ b/new.go", gitx.diff(wt, root, "worktree"))
 
     def test_dirty_capture_then_commit(self):
         wt = make_repo({"f.txt": BASE})

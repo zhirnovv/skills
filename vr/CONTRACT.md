@@ -6,7 +6,7 @@ public function, CLI verb or HTTP route. Python 3.12 stdlib only.
 Conventions: `wt` is any path inside a git worktree. Line ranges are
 `[start, end]`, 1-based and inclusive. `"worktree"` (`gitx.WORKTREE`) is a
 pseudo-rev that every gitx/anchor function taking a rev turns into a
-`snapshot()` tree. Env: `VR_BASE` (base ref, default `ed/develop`),
+`snapshot()` tree. Env: `VR_BASE` (base ref; default: the repo's default branch, see `base_ref`),
 `VR_ARCHIVE_DIR` (archive root, default `~/.local/share/vr/archive`).
 
 ## vr/gitx.py
@@ -16,13 +16,15 @@ All git calls run with `GIT_OPTIONAL_LOCKS=0`; nothing changes a worktree's inde
 | Function | Description |
 |---|---|
 | `GitError(Exception)` | Raised when git exits nonzero; `.code`, `.stderr`. |
-| `run(wt, args, *, env=None, input=None, check=True, text=True) -> str` | Run `git args` in wt and return stdout. |
+| `run(wt, args, *, env=None, input=None, check=True, text=True, errors="replace") -> str` | Run `git args` in wt and return stdout (bytes when `text=False`; `errors` is the decoding's error handler: `"surrogateescape"` keeps undecodable bytes, for id patches). |
 | `ok(wt, args) -> bool` | True when the git command exits 0. |
 | `toplevel(wt) -> str` | Absolute worktree root. |
-| `git_common_dir(wt) -> str` | Absolute git common dir (shared by all worktrees). |
+| `git_common_dir(wt) -> str` | Absolute git common dir (shared by all worktrees). Cached per `realpath(wt)` (one `rev-parse` also giving `git_dir`), checked against a `stat` of `wt/.git` (no git call; a repo re-created at the path has another); `run` drops the entry only when a git call there says "not a git repository" (an expected failure, e.g. a missing base ref, keeps it). |
+| `main_worktree(wt) -> str` | Realpath of the repo's main worktree (the common dir's parent; for a bare repo, the common dir). |
+| `git_dir(wt) -> str` | Absolute per-worktree git dir (`--absolute-git-dir`), cached with `git_common_dir`. |
 | `git_path(wt, name) -> str` | Absolute per-worktree git path (`index`, `HEAD`, ...). |
 | `list_worktrees(repo) -> [{path, head, branch, detached, bare}]` | `git worktree list --porcelain`; `branch` is short (`refs/heads/` stripped) or None. |
-| `repo_state(wt) -> {op, branch, unmerged} \| None` | The operation stopped half way in wt, read from its git dir: `op` is `rebase` (`rebase-merge/`, `rebase-apply/rebasing`), `am`, `merge` (`MERGE_HEAD`), `cherry-pick`, `revert`, or `conflict` (unmerged index entries with no operation file); `branch` is the branch a rebase rewrites (else None); `unmerged` the sorted paths with conflict stages (`ls-files -u`). None when nothing is in progress. |
+| `repo_state(wt) -> {op, branch, unmerged} \| None` | The operation stopped half way in wt, read from its git dir: `op` is `rebase` (`rebase-merge/`, `rebase-apply/rebasing`), `am`, `merge` (`MERGE_HEAD`), `cherry-pick`, `revert`, `bisect` (`BISECT_START`), or `conflict` (unmerged index entries with no operation file); `branch` is the branch a rebase rewrites or a bisect started from (else None); `unmerged` the sorted paths with conflict stages (`ls-files -u`). None when nothing is in progress. |
 | `current_branch(wt) -> str \| None` | Short branch name; None when detached. |
 | `rev_parse(wt, rev) -> str` | Full sha of a commit/tree/blob rev; GitError if unknown. |
 | `commit_sha(wt, rev) -> str` | Full sha of the commit rev names (`rev^{commit}`); GitError if it names none. |
@@ -31,11 +33,15 @@ All git calls run with `GIT_OPTIONAL_LOCKS=0`; nothing changes a worktree's inde
 | `short(sha) -> str` | The 7-character form (`''` for None). |
 | `head(wt) -> str \| None` | HEAD sha; None in a repo with no commits. |
 | `exists(wt, rev) -> bool` | Object exists. |
-| `base_ref() -> str` | `$VR_BASE` or `ed/develop`. |
+| `base_ref(wt=None) -> str` | The thread's `using_base`, else `$VR_BASE`, else the first that exists of: what `refs/remotes/<base_remote>/HEAD` names, `<remote>/main`, `<remote>/master`, `main`, `master`; else `main`. Without `wt`, `$VR_BASE` or `main`. Detection is cached per worktree for 5 s. |
+| `valid_base(ref) -> str` | `ref`, else `ValueError` "bad base '…'" (empty, over 255 chars, starts with `-`, whitespace or control characters). Existence is not checked: an unknown base makes `merge_base` fall back to the root commit. |
+| `using_base(ref)` | Context manager: `base_ref()` returns `ref` in this thread while it is open (None: no override; `valid_base` checks `ref` when it is built). The server opens one per request, the CLI one per command. |
+| `branch_refs(wt, limit=500) -> [str]` | Local and remote-tracking branches (short names), newest commit first, remote `HEAD` symrefs left out. |
+| `base_remote(wt) -> str \| None` | `origin` if the repo has it, else the first remote `git remote` lists; None without remotes. |
 | `merge_base(wt, base=None, head_rev="HEAD") -> str \| None` | Merge-base with base (default `base_ref()`); falls back to HEAD's root commit when the ref is missing or unrelated. |
 | `base_found(wt, base=None, head_rev="HEAD") -> bool` | False when `merge_base` fell back to the root commit. |
 | `merge_base_found(wt, base=None, head_rev="HEAD") -> (sha \| None, bool)` | Both of the above from one `merge-base` call. |
-| `snapshot(wt) -> str` | Tree sha of the working tree incl. untracked files (.gitignore applies), built on a temp copy of the index. Real index untouched. |
+| `snapshot(wt) -> str` | Tree sha of the working tree incl. untracked files (.gitignore applies), built on a temp copy of the index. Real index untouched. Single-flight per worktree: a call made while another runs for the same `realpath(wt)` waits and returns that call's tree (or its error); an edit after the running call started is seen by the next call. |
 | `resolve_rev(wt, rev) -> str` | `"worktree"` -> `snapshot()`, else rev unchanged. |
 | `show_file(wt, rev, path) -> str \| None` | File text at a commit or tree; None if absent. |
 | `blob_id(wt, rev, path) -> str \| None` | Blob sha of path at a commit or tree; None if absent (or rev is None). |
@@ -46,7 +52,77 @@ All git calls run with `GIT_OPTIONAL_LOCKS=0`; nothing changes a worktree's inde
 | `commits_touching(wt, a, b, path) -> [sha]` | Commits in a..b touching path, oldest first. |
 | `hunks(wt, a, b, old_path, new_path=None) -> [(old_start, old_len, new_start, new_len)]` | `--histogram -U0` hunk headers for one file. |
 | `file_differs(wt, rev, path, at_rev=False) -> bool` | Working-tree file differs from path at rev (`at_rev`: its text there, when the caller has read it). |
+| `empty_tree(wt) -> str` | The empty tree's sha in wt's object format (cached). |
+| `clear_caches()` | Forget the id, unit, rev-list and ancestry caches (tests). |
 | `line_counts(wt, rev, paths) -> {path: int}` | Line count of each path's blob at rev (commit, tree or `"worktree"`), from one `cat-file --batch`; a last line without a newline counts; paths missing at rev (or holding a newline) are left out. |
+
+### Change identity (the viewed history's keys)
+
+A **unit** is one file's change in one commit, or between two trees:
+`{path, oldPath (== path unless renamed), status (added|modified|deleted|renamed|type-changed), pid, core}`.
+`pid` is the unit's identity: `git patch-id --verbatim` of its chunk
+(`--stable` on git < 2.39, remembered after the first failure), or the
+**blob-pair id** `"b:" + sha1(status\0oldPath\0path\0oldMode\0newMode\0oldBlob\0newBlob)`
+for lockfiles (either path), units with an old or new blob over `BIG_BLOB`
+(1 MiB), and any unit patch-id names nothing for. Every pid matches
+`^(?:b:)?[0-9a-f]{40,64}$`. `core` (None for blob-pair ids and chunks with
+no `+`/`-` line) matches a unit rebased with only its context changed.
+
+Pinned settings, so user config never changes an id: `PID_CFG` (`-c`
+pairs: myers, indent heuristic, `interHunkContext=0`,
+`suppressBlankEmpty=false`, `renameLimit=1000`, `relative=false`,
+`submodule=short`, `log.showSignature=false`, `log.showRoot=true`) and
+`PID_DIFF` (`--no-color --no-ext-diff --no-textconv --no-relative
+--submodule=short -M -U3 --src-prefix=a/ --dst-prefix=b/ -O/dev/null`),
+shared with the shown patch (`server.build_diff`). Id patches
+(`patch_ids`, `commit_units`) add `ID_CFG` (`PID_CFG` plus
+`core.abbrev=40`, so `index` lines and remerge conflict labels never
+change length as the repo grows, and `core.attributesFile=/dev/null`),
+`ID_DIFF` (`PID_DIFF` plus `--full-index`) and `pid_env(wt)`
+(`GIT_ATTR_SOURCE=<empty tree>`: a worktree's `.gitattributes`, e.g.
+`-diff`, never changes an id; git >= 2.40, older git ignores it; the
+common `info/attributes` still applies). They read the patch as bytes
+(`errors="surrogateescape"`), so a non-UTF-8 change hashes as it is;
+`pair_chunks` matches such a path in the form raw entries decode it.
+Pathspecs are top-relative (`:/`, `:(top,...)`), so a `wt` inside a
+subdirectory gets the same ids. `LOCK_EXCLUDES` (`:(top,exclude,glob)**/<name>`
+for each of `LOCKFILES`) leave lockfiles out of every id patch; big units
+are left out by literal path (`_big_excludes`).
+
+**Pairing.** In every producer (`patch_ids`, `commit_units`,
+`server.build_diff`) each chunk of `split_patch` is paired with its raw
+entry by the path in its header (`+++ b/<p>`, else `rename to <p>`, else
+the `diff --git` b-side; C-quoted names unquoted), never by order. A chunk
+with no entry is dropped (remerge header-only chunks); an entry with no
+chunk gets the blob-pair id. **Invariant (tested):** for a non-merge
+commit `c`, `commit_units(c).files` equals the `{path, pid, core}` of
+`build_diff(parent(c), c)` and of `patch_ids(parent(c), c)`.
+
+Caches are module dicts under one lock, keyed by object shas only
+(content addressing makes them repo-independent): `patch_ids` LRU 512,
+`commit_units` per sha (cleared past 50 000), `rev_list` (cleared past 1024).
+
+| Function | Description |
+|---|---|
+| `PID_CFG`, `PID_DIFF`, `ID_CFG`, `ID_DIFF`, `BIG_BLOB`, `LOCKFILES`, `LOCK_EXCLUDES`, `STATUS_WORDS` | Above. `LOCKFILES` moved here (`server.LOCKFILES` is an alias). |
+| `pid_env(wt) -> dict` | `{"GIT_ATTR_SOURCE": empty_tree(wt)}` for id computations (above). |
+| `is_lockfile(path) -> bool` | Basename in `LOCKFILES`. |
+| `aid(email, epoch) -> str` | `sha1(lower(email) \0 epoch)[:16]`: the "logical commit" identity (amend, rebase and cherry-pick keep the author). Collides (split commits, scripted history); only used with other evidence. |
+| `tree_of(wt, rev) -> str` | `rev^{tree}`. |
+| `rev_list(wt, include, exclude=(), limit=2000) -> [sha] \| None` | `rev-list --topo-order` newest first; None when over `limit`. Cached when every rev is a full sha. |
+| `graph(wt, base, head_rev="HEAD", limit=1000) -> (nodes, truncated, hidden)` | `log -z --topo-order -n limit+1 base..head_rev` (just head_rev when base is falsy): `[{sha, short, parents: [sha], subject, body (`%b` with trailing blank lines dropped; '' when none; the last field, NUL-ended records), author, date (ISO author date), aid, merge}]`, newest first, every parent after its children. `truncated` when over limit; `hidden` is then the count left out (one `rev-list --count`). `-n` cuts topo order, so every commit on a path between two shown commits is shown. |
+| `refs(wt) -> {sha: [{name, kind}]}` | `for-each-ref` over `refs/heads`, `refs/tags` (annotated tags peeled) and `refs/remotes` (`*/HEAD` skipped); `kind` `branch`, `tag` or `remote`; `name` short. |
+| `split_patch(text) -> [chunk]` | Per-file chunks in order; text before the first `diff --git` is dropped; a type change's two sections (same header line) stay one chunk. Moved from `server._split_patch` (alias kept). |
+| `chunk_path(chunk) -> str`, `unquote(s) -> str` | The pairing path of a chunk; a C-quoted git path decoded. |
+| `diff_raw(wt, base, target) -> [entry]` | `diff -z --raw --no-abbrev -M` (pinned): `[{status (letter), path, oldPath, oldMode, newMode, oldBlob, newBlob}]`. |
+| `blob_sizes(wt, shas) -> {sha: int}` | One `cat-file --batch-check`; null shas and non-blobs (submodule commits) left out. |
+| `core_id(chunk) -> str \| None` | Pure Python: sha1 over the chunk's `diff --git`, mode, new/deleted-file, rename/copy, `---`/`+++` lines and its `+`, `-`, `\` body lines (hunk line counts tell body from header); `index`, similarity, `@@` and context lines are left out. None with no `+`/`-` line. |
+| `blob_pair_id(entry) -> str` | The `b:` id above. |
+| `pair_chunks(entries, chunks) -> [(entry, chunk \| None)]` | The pairing above. |
+| `patch_id_list(wt, chunks) -> [pid \| None]` | One `patch-id` call; a synthetic `commit <i:040x>` line before each chunk gives one id per chunk. |
+| `assign_ids(wt, groups, sizes) -> [[unit]]` | groups of `(entry, chunk)` pairs to units, one `patch-id` call for all; the blob-pair rules above. |
+| `patch_ids(wt, base, target) -> [unit]` | Units of base..target (resolved shas; a snapshot is a tree sha): `diff_raw`, `blob_sizes`, one pinned `diff` (lockfiles and big units excluded), pairing, ids. Cached by `(base, target)`. The worktree pseudo-node and the uncommitted unit use it. |
+| `commit_units(wt, shas) -> {sha: {aid, merge, files: [unit] \| None}}` | Units of each commit: a non-merge against its first parent (a root against the empty tree), a merge as its remerge-diff (only what was resolved by hand; a clean merge has `[]`). `files` is None (unknown) for an octopus merge, and for every merge when `--diff-merges=remerge` is not available (git < 2.36: detected from the error, then `--diff-merges=off`). Only uncached shas are computed, in batches of ≤ 200: (a) one `log --stdin --no-walk=unsorted -z --raw --diff-merges=remerge` with `%H %P %ae %at` (a NUL-token parser; the octopus warning git prints on stdout is skipped); (b) `blob_sizes`; (c) `log --stdin --no-walk=unsorted -p` (pinned, lockfiles excluded) over the commits with entries, ≤ 32 MiB estimated patch per call, a commit with a big unit alone with its big paths excluded; output split on `commit <sha>` lines **by sha** (a commit whose every file is excluded is not printed); (d) one `patch-id` over every chunk. The returned dicts are the cache's: do not change them. |
 
 ## vr/anchor.py
 
@@ -79,22 +155,25 @@ before/after context), `outdated` (not found; `lines` is None).
 | Function | Contract |
 |---|---|
 | `depends_on(th) -> sha \| None` | The commit th's code was read from: `commit` for a clean new-side anchor, `src` (the merge-base) for an old-side one, None for a dirty/untracked anchor (never orphaned by a rewrite). |
-| `info(wt, th, live=None) -> {pin, path, lines, anchorState, repinTo, why, fileExists}` | `pinned`/`outdated` when `depends_on(th)` is an ancestor of HEAD or None (anchor current/moved vs changed/not found), `orphan`/`lost` when not (code found vs not). `fileExists`: the file is at the live target (`cat-file -e`). `repinTo` only for orphans whose code is the same or `similarity >= REPIN_RATIO` (0.8). `live` = `live_targets(wt)`: worktree snapshot (new side), merge-base (old side), head. |
+| `info(wt, th, live=None) -> {pin, path, lines, anchorState, repinTo, why, fileExists}` | `why` for an orphan ends "the code is still there" (anchor current/moved) or "its code changed (86% similar)". `pinned`/`outdated` when `depends_on(th)` is an ancestor of HEAD or None (anchor current/moved vs changed/not found), `orphan`/`lost` when not (code found vs not). `fileExists`: the file is at the live target (`cat-file -e`). `repinTo` only for orphans whose code is the same or `similarity >= REPIN_RATIO` (0.8). `live` = `live_targets(wt)`: worktree snapshot (new side), merge-base (old side), head. |
 | `pin_of(wt, th, live=None) -> str` | `info(...)["pin"]`; a GitError reads as `lost` (as the server's thread view does). |
-| `why_held(wt) -> str` | '' unless `gitx.repo_state(wt)` reports an operation stopped half way: then "a rebase is in progress, so pin states are provisional until it is finished or aborted" ("files are unmerged, so … until they are resolved" for `conflict`). `repin`, `auto_repin`, `why_not_discard`, `runner.why_not_ask` (verify, triage) and `/api/threads/clear-lost` refuse with it. |
+| `why_held(wt) -> str` | '' unless `gitx.repo_state(wt)` reports an operation stopped half way (a bisect included): then "a rebase is in progress, so pin states are provisional until it is finished or aborted" ("files are unmerged, so … until they are resolved" for `conflict`). `repin`, `sync`, `auto_repin`, `why_not_discard` and `/api/threads/clear-lost` refuse with it. |
 | `why_not_discard(wt, th, held=None, p=None) -> str` | '' unless th is open, unbroken and pinned (then `why_not("discard", …)`), or "Not cleared: " + `why_held`; `held` and `p` (th's pin state) are computed when not given. `server.why_not("discard")` and the CLI's `discard` / `resolve --kind discarded` use it. |
-| `NEEDS`, `why_not(action, th, p) -> str` | The pin states each action applies to: `verify` outdated; `triage` orphan, lost; `discard` outdated, orphan, lost. `why_not` is '' when `p` fits, else the reason ("T-005 is pinned: verify is for outdated threads (…)", "T-005 is pinned to its code: resolve it instead of clearing it"). The server reports it per thread in `can` (`server.why_not`). |
-| `repin(st, th, author, lines=None, path=None, body=None, run=None, held=None)` | `anchor.capture` at lines (default: `info`'s lines) on HEAD, then store op `repin` with a note "Repinned: old → new", each `path:lines @ sha7` plus " (uncommitted)" for a dirty anchor; when the two read the same, "Repinned to the code now at new"; no text at all when only the commit differs (same path, lines, dirty flag and snippet: an amend or rebase). `store.StateError` (a 409 refusal) when there is nowhere to put it (no lines found, `anchor.capture` refuses the range), or "T not repinned: " + `why_held` (`held=""`: the caller checked it). |
-| `auto_repin(st, author="user") -> [ids]` | Repins every open orphan with `repinTo`; `store.StateError` "Nothing repinned: " + `why_held` first. |
+| `NEEDS`, `why_not(action, th, p) -> str` | The pin states each action applies to: only `discard`, for outdated, orphan and lost. `why_not` is '' when `p` fits, else "T-005 is pinned to its code: resolve it instead of clearing it". The server reports it per thread in `can` (`server.why_not`). |
+| `repin(st, th, author, lines=None, path=None, body=None, held=None, tree=None, expect=None)` | `anchor.capture` at lines (default: `info`'s lines) on HEAD (new side: against `tree`, the worktree snapshot lines were read in, when given), then store op `repin` with a note "Repinned: old → new", each `path:lines @ sha7` plus " (uncommitted)" for a dirty anchor; when the two read the same, "Repinned to the code now at new"; no text at all when only the commit differs (same path, lines, dirty flag and snippet: an amend or rebase). `store.StateError` (a 409 refusal) when there is nowhere to put it (no lines found, `anchor.capture` refuses the range), "T not repinned: PATH changed during the pass; run it again" when `expect` (the lines' text in that snapshot) is given and the captured snippet differs (nothing written), or "T not repinned: " + `why_held` (`held=""`: the caller checked it). |
+| `sync(st, author="user", *, dry=False, near=False, suggest=True) -> report` | One pass over `st.list()` against one `live_targets` (`vr sync`; the page's Repin N via `auto_repin`). Raises `store.StateError` "Nothing synced: " (with `near`, "Nothing repinned: ") + `why_held` before reading any thread. Skips resolved threads; broken ones go to `broken: [{id, error}]`; an `info` that raises (GitError, ValueError, KeyError) goes to `failed: [{id, error}]`. Per open thread by `info`: pinned (anchor current or moved) counts as `ok`, no write; an orphan with `repinTo` and anchor current/moved is repinned (with `near`, also one ≥ `REPIN_RATIO` similar); any other orphan goes to `orphan` (with `repinTo`, null when the code is not found); `outdated` and `lost` go to their lists; nothing is resolved. Each repin takes `st.lock()`, re-reads the thread and re-checks `info`: a thread resolved meanwhile is dropped (and uncounted), one no longer placeable is classified instead; the write is `repin` with `tree` = the pass's snapshot and `expect` = the text at `repinTo` there, and `why_held` re-checked, so a file saved or a rebase started mid-pass fails that thread instead of pinning it to other code; a StoreError/GitError/ValueError on the write goes to `failed` and the pass goes on. `dry` writes nothing and lists the would-be repins. Report: `{wt, key, head (short sha \| null), dry, counts: {open, ok, repinned, outdated, orphan, lost, failed, broken}, repinned, outdated, orphan, lost, failed, broken}`, lists by thread id, no `ok` list. Items: `{id, path, lines (now; null when not found), was ("a-b", stored), anchorState, intent, waitingOn, sent, title (store.first_line)}`, plus `from`/`to` ("path:a-b") for `repinned`; `why`, `fileExists` and (with `suggest`) `suggestedCommit` for `outdated`; `why`, `repinTo` for `orphan`; `why` for `lost`. |
+| `suggest_commit(wt, th, live=None, i=None) -> str \| None` | A hint for an open new-side thread whose pin is `outdated` or anchor `changed` (`i` = its `info`, computed when not given): `anchor.suggest_resolving_commit` against the live worktree (short sha or `"worktree"`); None otherwise or on a git/parse error. Never grounds to resolve. |
+| `auto_repin(st, author="user") -> {repinned, failed}` | The page's Repin N: `sync(st, author, near=True, suggest=False)`'s repinned ids (orphans whose code is the same or ≥ 0.8 similar) and its `failed: [{id, error}]` (a repin that raised is reported, not dropped); `store.StateError` "Nothing repinned: " + `why_held`. |
 
 ## vr/store.py
 
-Layout: `<toplevel>/project/reviews/<key>/threads/T-NNN-slug.md` (+ `runs/`),
+Layout: `<toplevel>/project/reviews/<key>/threads/T-NNN-slug.md` (a legacy `runs/` beside it is ignored),
 mirrored to `$VR_ARCHIVE_DIR/<worktree-dir-name>/<key>/threads/`. Key =
 branch with `/` -> `__`; when HEAD is detached by a stopped rebase or a
 bisect, the branch named in `rebase-merge/head-name`, `rebase-apply/head-name`
 or `BISECT_START`; else the worktree dir name. Lock:
-`flock` on `<git-common-dir>/vr.lock`.
+`flock` on `<git-common-dir>/vr.lock` (`flock(path)`, shared with the
+viewed history).
 
 Thread dict (as returned by `Store.get/list/apply`):
 
@@ -105,11 +184,12 @@ Thread dict (as returned by `Store.get/list/apply`):
   path, side, lines, commit, dirty, src, binary?, snippet, before, after,   # anchor (binary only when true)
   resolution?: {by, kind: manual|code-change|answered|wontfix, commit: sha|"worktree"|null, comment: "cN", at},
   claude_session?: str (terminal session that wrote as claude; never resumed),
-  claude_job_session?: str (last Ask Claude job's session; the runner --resumes this),
+  claude_job_session?: str (legacy: an old headless job's session; read and kept in place, never written),
   created: ISO-Z,
   ...any extra hand-written front-matter keys (kept on rewrite),
   comments: [{id: "c1", author: "user"|"claude"|name, at: ISO-Z,
-              events: ["sent"|"resolve"|"reopen"|"ask-answer"|"ask-fix"|"repin"|"late"], run: "R-0007"|None, body: str}],
+              events: ["sent"|"resolve"|"reopen"|"repin"|"ask-answer"|"ask-fix"|"late"], run: "R-0007"|None, body: str}],
+              # ask-answer, ask-fix, late and run are legacy (old headless jobs): read, never written
   # runtime / derived, never written
   file: abs path, broken: False,
   lastAuthor: str|None,
@@ -117,6 +197,7 @@ Thread dict (as returned by `Store.get/list/apply`):
                                        # (repins and body-less resolve/reopen events don't count)
   intent: "question"|"change",         # first body has "??" or ends with "?"
   sent: bool,                          # open, and a "sent" event with no claude comment after it
+                                       # (claude's bookkeeping, a repin or bare resolve, doesn't count)
 }
 ```
 
@@ -126,7 +207,7 @@ the thread dict; callers run `anchor.resolve(wt, thread, target)` on it.
 
 | Function | Description |
 |---|---|
-| `Store(wt, key=None)` | Review of one worktree. Attrs: `wt`, `key`, `dir`, `threads_dir`, `runs_dir`, `archive_dir`, `lock_path`. |
+| `Store(wt, key=None)` | Review of one worktree. Attrs: `wt`, `key`, `dir`, `threads_dir`, `archive_dir`, `lock_path`. |
 | `Store.apply(op, author, at=None) -> thread` | The single write path: flock, re-read, apply one op, atomic replace, mirror to archive. `author` matches `[\w.@+-]+`. Raises StoreError; StateError when the op does not apply to the thread as it stands (resolve on a resolved thread, reopen on an open one). Ops below. |
 | `Store.list() -> [thread]` | All threads sorted by id, broken rows included. |
 | `Store.get(tid) -> thread \| None` | One thread (may be a broken row). |
@@ -134,34 +215,38 @@ the thread dict; callers run `anchor.resolve(wt, thread, target)` on it.
 | `Store.read_file(path) -> thread` | Parse one file. A broken row `{id, file, broken: True, error, problems}` when it does not parse or `lint` finds problems (bad lines, status, side, resolution…): nothing downstream trusts a field that failed the lint, and `apply` refuses to write it. |
 | `Store.check() -> [{id, file, problems: [str]}]` | Every file's problems (`vr check`): the broken row's `problems`, plus a file name / id mismatch and duplicate ids; empty when clean. |
 | `Store.restore(overwrite=False) -> [tid]` | Copy archived files back into threads/ (`vr restore`). |
-| `Store.lock()` | Context manager holding the flock. Reentrant within a thread (a depth count per lock path), so a caller can hold it across a read, a check and `apply` calls (e.g. `r_send_open`, `r_sent`). |
+| `Store.lock()` | `flock(self.lock_path)`: the flock as a context manager. Reentrant within a thread (a depth count per lock path), so a caller can hold it across a read, a check and `apply` calls (e.g. `r_send_open`, `r_sent`). |
+| `flock(path)` | Context manager: exclusive `fcntl.flock` on path (created if missing), reentrant per thread and path. `Store.lock` and `viewed.append`/`compact_at`/`restore_at` use it on `<git-common-dir>/vr.lock`. |
+| `paused_branch(wt, gitdir=None) -> str \| None` | Branch of a stopped rebase (`rebase-merge/head-name`, `rebase-apply/head-name`) or bisect (`BISECT_START`) in wt, read from its git dir (`gitdir`, else `gitx.git_dir`); None otherwise. `_paused_branch` is an alias. |
 | `open_store(wt, key=None) -> Store` | Same as `Store(...)`. |
 | `review_key(wt) -> str` | Review key for the worktree. |
 | `Store.other_reviews() -> [{key, branch, threads}]` | The worktree's other review folders (other branches) holding thread files, by key; `branch` is the key with `__` read back as `/`; `threads` counts files. |
 | `archive_root() -> str` | `$VR_ARCHIVE_DIR` or `~/.local/share/vr/archive`. |
 | `parse_thread(text) -> dict` / `dump_thread(th) -> str` | File <-> dict (no derived fields). ParseError on bad input. |
-| `derive(th) -> th` | Add lastAuthor/waitingOn/intent/sent in place. lastAuthor skips bookkeeping comments: a repin, a `late` reply (runner write-back after a newer user comment), or a resolve/reopen event with no body (so resolve + reopen restores the turn); a bare `sent` is a handoff and counts. `dump_thread` writes no display copy of a binary snippet. |
-| `why_not_send(th) -> str`, `can_send(th) -> bool` | Why "Send to Claude" doesn't apply ('' when it does): open, not broken, not sent, not waiting on the user. `server.why_not("send")` adds the run check. |
+| `derive(th) -> th` | Add lastAuthor/waitingOn/intent/sent in place. lastAuthor skips bookkeeping comments: a repin, a (legacy) `late` reply (a headless job's reply written after a newer user comment), or a resolve/reopen event with no body (so resolve + reopen restores the turn); a bare `sent` is a handoff and counts. `dump_thread` writes no display copy of a binary snippet. |
+| `first_line(th, n=70) -> str` | The first line of the first non-empty comment, cut to n chars ("..." included). `vr list` rows and `pin.sync` titles. |
+| `why_not_send(th) -> str`, `can_send(th) -> bool` | Why "Send to Claude" doesn't apply ('' when it does): open, not broken, not sent, not waiting on the user. `server.why_not("send")` is this. |
 | `lint(th) -> [str]` | Problems in a parsed thread. |
 | `escape_body(s)` / `unescape_body(s)` | Backslash-escape body lines matching `^\\*## c\d`. |
 | `dump_value(v)` / `parse_value(s)` | Front-matter value: plain scalar when unambiguous, else one-line JSON. |
 | `atomic_write(path, text)` | Temp file in same dir, fsync, `os.replace`. |
 | `slugify(path) -> str`, `now_iso() -> str` | Helpers. |
-| `StoreError`, `ParseError(StoreError)`, `StateError(StoreError)` | Errors. `StateError(msg, data=None)` is the one refusal type (the op or action doesn't apply to the thread as it stands: store ops, `server.why_not`, `pin.repin`/`auto_repin`, `runner.enqueue`); the server answers 409 with `{error: msg, **data}`. |
-| Constants | `EVENTS`, `STATUSES`, `RES_KINDS`, `HEADER_RE`. |
+| `StoreError`, `ParseError(StoreError)`, `StateError(StoreError)` | Errors. `StateError(msg, data=None)` is the one refusal type (the op or action doesn't apply to the thread as it stands: store ops, `server.why_not`, `pin.repin`/`auto_repin`); the server answers 409 with `{error: msg, **data}`. |
+| Constants | `EVENTS` (with the legacy `ask-answer`, `ask-fix`, `late`), `STATUSES`, `RES_KINDS`, `HEADER_RE`, `KEY_ORDER` (front-matter order; keeps the legacy `claude_job_session`). |
 
 `apply` ops (`{"op": ..., ...}`); every op may also carry `claude_session`
-(set only if the thread has none):
+(set only if the thread has none). `run` (legacy) tags a comment with an
+old headless job id; nothing sends it now. Any other op (the old `set`
+included) is a StoreError:
 
 | op | Fields | Effect |
 |---|---|---|
-| `create` | `body`, and `anchor` (from `anchor.capture`) or bare `path`, `lines`, `side`; `events?`, `run?` | New `T-NNN` (highest in threads/ and archive + 1), status open, comment c1. |
+| `create` | `body`, and `anchor` (from `anchor.capture`) or bare `path`, `lines`, `side`; `events?`, `run?` (legacy) | New `T-NNN` (highest in threads/ and archive + 1), status open, comment c1. |
 | `comment` | `thread`, `body` (non-empty), `events?`, `run?` | Append a comment. |
-| `event` | `thread`, `event`, `body?`, `run?` | Append a comment carrying one event (e.g. `sent`, `ask-fix`). |
+| `event` | `thread`, `event`, `body?`, `run?` | Append a comment carrying one event (e.g. `sent`). |
 | `resolve` | `thread`, `kind` (default manual), `commit?`, `body?`, `run?` | status resolved, resolution {by: author, kind, commit, comment, at}, `[event: resolve]`. StateError if already resolved. |
 | `reopen` | `thread`, `body?` | status open, resolution removed, `[event: reopen]`. StateError if already open. |
 | `repin` | `thread`, `anchor` (from `anchor.capture`), `body?`, `run?` | Replace the anchor fields; append `[event: repin]`. Repin comments don't count toward `waitingOn`. |
-| `set` | `thread`, `fields` (`claude_session`, `claude_job_session`; value None removes it) | Update fields. |
 
 File format: see DESIGN.md §3.4. Comment header
 `^## (c\d+) · (\S+) · (\S+Z)( \[(event|run): [\w-]+\])*$`. Headers are
@@ -169,6 +254,48 @@ recognized outside code fences before the first comment (the display
 block); after the first comment every matching line is a header, and a
 line starting `## c<digit>` that is not a valid header makes the file
 broken (written bodies are always escaped).
+
+## vr/viewed.py
+
+The viewed history: which units the reviewer has read, shared by every
+worktree of a repo. Stdlib only.
+
+**Files.** Log `<git-common-dir>/vr/viewed.jsonl` (`log_path(common)`;
+`vr/` created on first write). Mirror
+`<archive_root()>/_repos/<name>-<sha1(realpath(common))[:8]>/viewed.jsonl`
+(`mirror_path(common)`; `name` is the main worktree's directory name),
+appended best effort (`OSError` swallowed); its first write copies the
+whole log. Lock: `store.flock(<common>/vr.lock)` (`lock_path(common)`).
+
+**Line format.** One JSON object per line (`ensure_ascii=False`, compact
+separators): `{"n", "t" (ISO-Z), "op": "mark"|"unmark", "path", "pid",
+"ctx"?}`. `n` is strictly increasing over the repo, one per event; the
+log's **rev** is the `n` of its last event (0 when empty or missing).
+`ctx` keys with a null value are left out: `branch` (current or paused
+branch), `wt` (worktree dir name), `view` (`worktree|head|commits`; a legacy `since` in old lines still reads),
+`from`/`to` (full shas or `worktree`), `unit` (a commit sha or `worktree`,
+when the key is a unit), `aid`/`core` (the unit commit's, from
+`gitx.commit_units`), `implied: true` (marks the page writes on its own).
+A compacted log starts `{"n": rev, "op": "rev"}`, then one line per key
+ever touched, ordered by `n`: `{"n", "op", "path", "pid", "fold": {core,
+aids, branches, wt_branches, views: [[view, branch]]}}`, which sets the
+record wholesale.
+
+| Name | Description |
+|---|---|
+| `Rec` | One key's folded state (immutable): `on` (last op was mark), `n` (its last event, kept after an unmark), `core`, and sets unioned over its marks since the last unmark: `aids`, `branches`, `wt_branches` (branches of marks with `ctx.unit == "worktree"`), `views` ((ctx.view, ctx.branch) of marks with no unit). A mark adds to the sets; an unmark clears them. |
+| `Fold` | `rev`, `keys {(path, pid): Rec}`, `on_by_path {path: frozenset(pid)}`, `tail` (last `TAIL` = 1000 events as `(n, op, path, pid)`). A fold handed out by `load_at` is never changed afterwards (new lines produce a copy), so readers need no lock. Methods: `apply(ev) -> bool`; `seen(path, pid)`; `last_n(path, pid)` (0 when never touched); `alias(path, pid, aid, core, exclude) -> (path, p) \| None`; `rb_unit(path, pid, aid, exclude)`; `rb_worktree(path, pid, branch, exclude)`; `rb_view(paths, pid, view, branch)`; `since(rev) -> [(n, op, path, pid)] \| None` (events after rev; None when the tail no longer reaches rev + 1). The rules are DESIGN.md "Viewed". |
+| `load_at(common) -> Fold`, `load(wt)` | The fold, cached per log path. Same inode and not shrunk: reads only the new bytes, applies complete lines (a trailing partial line is not consumed), and refolds from zero when the byte before the old offset is not a newline or the first new event's `n` is not `rev + 1` (inode reuse); a new inode or a shrink refolds. Unparseable complete lines (torn writes) are skipped with one stderr note. A missing log with a mirror present is restored first (`restore_at`). |
+| `rev_at(common) -> int` | `load_at(common).rev`: a stat when nothing changed (no git call). |
+| `restore_at(common) -> bool` | Under the lock, copy the mirror to a missing log (`store.atomic_write`). Deleting the log alone does not clear the history. |
+| `append(wt, op, keys, ctx_for, client=None, common=None) -> (n0, rev)` | Under the lock: load, number the events `n0 = rev + 1 …`, one `os.write` with `O_APPEND` (a `\n` first when the file does not end with one, so a torn line is skipped alone), `fsync`, the same bytes to the mirror, reload; then `compact_at` when the log or the mirror is over `MAX_BYTES` (16 MiB). `keys` are `{path, pid, unit?}`; `ctx_for(key)` returns its ctx. |
+| `compact_at(common) -> Fold`, `compact(wt, max_bytes=MAX_BYTES) -> bool` | Rewrite the log and the mirror (same bytes, each atomically) as the compacted form; fold and rev unchanged. `compact` acts only past `max_bytes`. |
+| `compact_text(fold) -> str` | The compacted bytes. |
+| `branch(wt) -> str \| None` | `gitx.current_branch(wt) or store.paused_branch(wt)`. |
+| `view_units(wt, mode, base, target, *, frm=None, to=None, mb=None) -> view` | `{commits: [sha] newest first \| None, uncommitted: [unit] \| None, single: sha \| "worktree" \| None, branch_set: [sha] \| None, mode}`: the units a view's diff is made of (DESIGN "Viewed", table). `branch_set` B = `rev_list(HEAD, ^mb)`. `commits` is None (no pieces) for any other mode (a legacy `since` in the log), with no HEAD, over the rev-list cap, when any commit is outside B (except a single non-merge commit view, checked by `commit_range`), or when any commit's units are unknown. `covers`: when `commits` became None for a view that had a commit list, `{commits: [the ones in B with known units], uncommitted}` (None when both are empty): the units a mark there writes too. |
+| `review_files(wt, files, view, fold, branch) -> files` | Sets `f["review"]` on each `build_diff` file (and drops its internal `core`): `{pid, unit, seen, n, rb, pieces, covers}` (shape under the routes). Pieces: walk the uncommitted unit first, then the view's commits newest first; a unit whose `path` or `oldPath` is a tracked name is a piece; at a rename the tracked name becomes the old path, at an add the name stops being tracked. `covers`: the same walk over `view.covers` (views without pieces only). `exclude` = the keys of every unit of every commit in B. A unit state is `{seen, n, rb, via, adopt}`; `adopt` (commit units only): the key is on but its record lacks this commit's aid (or core). |
+| `graph_payload(wt, limit=1000, uncommitted=True) -> dict` | `/api/graph`'s payload; `uncommitted=False` skips the snapshot (`worktree` None, `worktreeChecked` false). |
+| `PID_RE`, `MODES`, `MAX_BYTES`, `TAIL` | Constants. |
 
 ## vr/__main__.py
 
@@ -181,7 +308,8 @@ broken (written bodies are always escaped).
 
 Global options, accepted before or after the verb: `--json` (machine output;
 errors print `{"error": msg}` on stdout plus `vr: msg` on stderr, exit 1),
-`--wt PATH` (default: the git worktree containing cwd, else `~/zen`),
+`--wt PATH` (default: the git worktree containing cwd; outside one, verbs that need a worktree fail with "… is not inside a git worktree; cd into one or pass --wt PATH"),
+`--base REF` (the diff base for this command, through `gitx.using_base`; `open` also puts it in the page URL as `&base=REF`; a bad ref exits 2 with `--base: bad base …`),
 `--as user|claude` (default `claude` when `$CLAUDECODE=1`, else `user`).
 Writes by `claude` pass `$CLAUDE_CODE_SESSION_ID` as `claude_session` (set
 only if empty). Thread ids accept `T-003`, `T-3` or `3`. `--body TEXT` or
@@ -189,13 +317,14 @@ only if empty). Thread ids accept `T-003`, `T-3` or `3`. `--body TEXT` or
 `~/.local/state/vr`: `serve.pid` JSON `{pid, port, host, started}`, `serve.log`;
 a relative value is resolved against the cwd, and `open` passes `VR_STATE_DIR`,
 `VR_ARCHIVE_DIR` and `VR_REPO` to the daemon, which runs from `~`, as absolute paths, plus
-`VR_HOME`, the worktree it opens, which the page shows when its URL names none),
-`VERSE_HOSTNAME` (URL host, default `localhost`).
+`VR_HOME`, the worktree it opens, which the page shows when its URL names none).
+The printed URL's host is always `localhost`; an environment where the
+browser reaches the server by another name maps it itself.
 
 | Verb | Behaviour (`--json` output) |
 |---|---|
-| `open [WT] [--port N] [--host H]` | Start `nohup python3 -m vr serve` in the background unless a live server is recorded; wait until the port accepts (exit 1 with the log tail if the child dies). Prints `http://$VERSE_HOSTNAME:<port>/?wt=<toplevel>` (`{url, pid, port, started, wt, log, baseFound}`); when the base is not found it warns on stderr that the diff starts at the root commit. A running server's port wins over `--port`. |
-| `serve [--port N] [--host 0.0.0.0]` | Foreground: lazily imports `vr.server`, writes the pidfile with its own pid, calls `server.serve(host=, port=)`, removes the pidfile on exit (SIGTERM -> SystemExit). Refuses if another live server is recorded. |
+| `open [WT] [--port N] [--host H]` | Start `nohup python3 -m vr serve` in the background unless a live server is recorded; wait until the port accepts (exit 1 with the log tail if the child dies). Prints `http://localhost:<port>/?wt=<toplevel>[&base=REF]` (`{url, pid, port, started, wt, log, baseRef, baseFound}`); when the base is not found it warns on stderr that the diff starts at the root commit and to pick one with `--base`. A running server's port wins over `--port`. |
+| `serve [--port N] [--host 0.0.0.0]` | Foreground: lazily imports `vr.server`, works out the repo (`$VR_REPO`, else the main worktree of `--wt` or cwd's worktree), writes the pidfile with its own pid, calls `server.serve(host=, port=, repo=)`, removes the pidfile on exit (SIGTERM -> SystemExit). Refuses if another live server is recorded. |
 | `status` | Exit 0 and `{running: true, pid, port, host, started, url, log}`, or exit 1 `{running: false}`. |
 | `stop` | SIGTERM (SIGKILL after 5 s), remove the pidfile (`{stopped, pid}`). |
 | `list [--open] [--sent] [--mine] [--all-worktrees]` | `{wt, key, threads: [thread]}`; `--mine` = `waitingOn == --as`. Broken rows kept (and kept by `--open`). `--all-worktrees` adds `worktrees: [{wt, key, threads}]`, every worktree of the repo with matching threads (used by /v:review to find the worktree the UI sent threads from). |
@@ -205,8 +334,8 @@ a relative value is resolved against the cwd, and `open` passes `VR_STATE_DIR`,
 | `resolve T [--kind manual\|code-change\|answered\|wontfix] [--commit SHA\|worktree] [--body]` | `resolve` op (kind default manual). |
 | `reopen T [--body]` | `reopen` op. |
 | `repin T [--lines N[-M]] [--path P] [--body]` | `pin.repin`; without `--lines`, where the code is now. |
+| `sync [--dry-run]` | `pin.sync(store, --as)`: repins open orphans whose code is unchanged, lists the rest. Text (exit 0): `sync <key> @<head>: N open · N ok · N repinned · N outdated · N orphan · N lost` (zero counts left out; `failed`, `broken` too; `@unborn` with no HEAD; "no open threads" when none), then one line per thread that is not ok, in bucket order: `repinned T-003 a.py:10-12 → a.py:13-15` (`would repin` with `--dry-run`), `outdated T-004 b.py:40-44 <why> (commit 9e1f2aa\|uncommitted edit) [intent] title` (the location is where the lines are now, with " (was a-b)" after it when they shifted: `b.py:45-49 (was 40-44)`; a lost thread's too, when it has lines), `orphan   T-006 d.py:5 → 7-8? <why> [intent] title` (the `→` part only with `repinTo`), `lost     T-007 c.py:10 <why> [intent] title`, `failed   T-008 <error>`, `broken   T-009 <error>`. `--json`: the report on one compact line. Held (`pin.why_held`): exit 1, stderr `vr: Nothing synced: <why>`, and with `--json` `{"error", "held": true}` on stdout. |
 | `discard T [--body]` | `resolve` with kind `discarded`; like `resolve --kind discarded`, refused (exit 1) on a pinned thread (`pin.why_not_discard`, checked under the store lock). |
-| `ask T [--mode answer\|fix\|verify\|triage] [--force] [--port N]` | POST (an explicit `--port` wins over the pidfile) `http://127.0.0.1:<port>/api/threads/T/ask` with `X-VR: 1`, body `{wt, mode, force?}`; prints the server's job JSON (`queued <mode> job for T (<id>)`). Exit 1 with "not running ... vr open" when the server is down, or the server's error on 4xx/5xx. |
 | `check` | `store.check()`; exit 1 when there are problems (`{wt, key, problems}`). |
 | `restore KEY [--overwrite]` | `Store(wt, KEY).restore()` (`{wt, key, restored}`); exit 1 if there is no archive. |
 
@@ -221,96 +350,85 @@ header is ever sent. A response sent without reading the request body
 (any error before parsing, or a route that takes none) carries
 `Connection: close` and closes the connection, so leftover body bytes can't
 be parsed as a smuggled second request; `Transfer-Encoding` is rejected (400).
-`serve()` calls `runner.shutdown()` on exit. Errors are JSON `{error}` with 400 (bad input,
+Errors are JSON `{error}` with 400 (bad input,
 StoreError, ValueError), 404, 405, 409 (a refusal, `store.StateError`, body `{error, ...data}`), 410 (deleted worktree), 413 (a body over
-`MAX_BODY`, 1 MiB: "request too large (limit 1 MB)" with `limit`), 501 or 500 (GitError).
+`MAX_BODY`, 1 MiB: "request too large (limit 1 MB)" with `limit`) or 500 (GitError).
 
 | Function / class | Description |
 |---|---|
 | `serve(host="0.0.0.0", port=None, *, repo=None, ui_dir=None, poll=2.0)` | Serve forever. `port` defaults to `$VR_PORT` or 4800. |
-| `make_server(host, port, *, repo=None, ui_dir=None, poll=2.0, hub=None, home=None) -> Server` | Bound server, not yet serving (port 0 = ephemeral). `srv.app.hub` is the JobHub; `srv.app.repo`, `srv.app.ui_dir`, `srv.app.home` (`home` or `$VR_HOME`, realpath; `app.home_wt(wts)` is it when listed and on disk). |
-| `JobHub()` | Event fan-out + job/since state, shared with `vr.runner`. |
-| `JobHub.publish(ev: dict)` | Send to SSE streams. With `wt`, only that worktree's streams get it; without, all. If `ev["job"]` is a dict with `id`, it becomes the hub's latest view of that job. |
-| `JobHub.subscribe() -> queue.Queue` / `unsubscribe(q)` | Raw subscription (each SSE stream uses one). |
-| `JobHub.set_since(wt, tree)` / `get_since(wt)` | "since Claude" pre-Fix snapshot tree per worktree (in memory; keyed by realpath). `set_since` publishes `{type:"since", wt, tree}`. |
-| `JobHub.jobs() -> [job]` | Latest published job dicts, oldest first (last 50). |
-| `why_not(wt, th, action, runner, held=None, p=None) -> str`, `ACTIONS` | The one permission rule per thread action (below); `runner` is the `vr.runner` module or None; `held` (`pin.why_held`) and `p` (pin state) are computed when needed and not given. |
-| `build_diff(wt, base, target, path=None)`, `diff_range(app, wt, mode, frm, to, mb)`, `commit_range(wt, frm, to, mb)`, `threads_payload(wt, target, base, runner)`, `thread_view(...)`, `capture_for(wt, path, lines, side, rev, base)` | Route internals, importable for the CLI. |
+| `make_server(host, port, *, repo=None, ui_dir=None, poll=2.0, hub=None, home=None) -> Server` | Bound server, not yet serving (port 0 = ephemeral). `srv.app.hub` is the Hub; `srv.app.repo`, `srv.app.ui_dir`, `srv.app.home` (`home` or `$VR_HOME`, realpath; `app.home_wt(wts)` is it when listed and on disk). |
+| `Hub()` | Event fan-out to the SSE streams. |
+| `Hub.publish(ev: dict)` | Send to SSE streams. With `wt`, only that worktree's streams get it; without, all. |
+| `Hub.subscribe() -> queue.Queue` / `unsubscribe(q)` | Raw subscription (each SSE stream uses one). |
+| `why_not(wt, th, action, held=None, p=None) -> str`, `ACTIONS` | The one permission rule per thread action (below); `ACTIONS = ("reply", "resolve", "discard", "send", "repin")`; `held` (`pin.why_held`) and `p` (pin state) are computed when needed and not given. |
+| `build_diff(wt, base, target, path=None)`, `diff_range(app, wt, mode, frm, to, mb)`, `commit_range(wt, frm, to, mb)`, `commits_view(wt, frm, to, mb) -> (from, to, base, target)`, `diff_payload(app, wt, qs, review=True)`, `write_viewed(app, wt, body)`, `threads_payload(wt, target, base)`, `thread_view(wt, th, target, base, target_type=None, live=None, held=None)`, `capture_for(wt, path, lines, side, rev, base)` | Route internals, importable for the CLI and tests. `diff_payload` is `/api/diff`'s payload for a query dict; `write_viewed` is `POST /api/viewed`'s work (validate, append, publish) returning `{n0, rev, n}`. |
+| `Watch(wt)` | stat() signatures for the event stream: `git_sig()`, `threads_sig()`, `refs_sig()` (every directory under `<common>/refs/heads`, `refs/tags`, `refs/remotes`, those three and `refs/` itself, plus `packed-refs`; the list is rescanned only when one of their mtimes changes), `viewed_rev()` (`viewed.rev_at(common)`). |
 
-Repo: `repo` arg, else `$VR_REPO`, else `~/zen`. `wt` (query param, or
+Repo: `repo` arg, else `$VR_REPO`, else the main worktree of the cwd's repo (`ValueError` outside one). `wt` (query param, or
 `wt` in a POST body) must be one of `git -C <repo> worktree list` paths
 (realpath compare), else 400; omitted = home (`app.home_wt`), else the first (main) worktree. A listed
 worktree whose directory is gone (prunable) is **410** "This worktree no
 longer exists: <path>" on every route that takes `wt`; the UI then reloads
 `/api/worktrees` (which reports it `exists: false`) and offers another.
-Threads dir is never in a diff only because zen ignores `/project`.
+**Base.** Every `/api/*` request may carry `baseRef=REF` in its query
+string (a POST too): the request runs inside `gitx.using_base(REF)`, so
+each merge-base it computes (diff, graph, log, pins, viewed, thread
+capture) is against REF, and every `baseRef` it reports is REF. Without it,
+the default (`$VR_BASE`, else the remote's default branch). A REF
+`valid_base` refuses is a 400 "bad base '…'"; an unknown one diffs from
+the root commit with `baseFound: false`. The page's views pass it (`api.js`
+common params), so two tabs can review one worktree against two bases.
+(`base` in `/api/threads` and in `POST /api/threads` is something else: the
+old side's rev.)
 
-Runner hook: `POST .../ask` imports `vr.runner` lazily and calls
-`runner.enqueue(hub, wt, thread_id, mode, force=False) -> job dict` (as
-queued: the snapshot is taken before the worker can pick the job up)
-(its refusals are `store.StateError` -> 409 with the message; a job
-already on the thread adds `job`; `runner.DirtyGuard`, the dirty guard,
-adds `force: true`, the one refusal `force` overrides);
-`POST /api/jobs/<id>/stop` calls `runner.stop(job_id)` (return False ->
-404; a dict is returned as is). `GET /api/jobs` uses `runner.list_jobs()`
-or `runner.jobs()` if callable, else `hub.jobs()`. The runner publishes
-its job events through `hub.publish({type: "job"…, wt, job: {id, …}})`
-and records the pre-Fix tree with `hub.set_since(wt, tree)`. Without
-`vr/runner.py` these routes return 501.
+Threads dir stays out of diffs only if the repo ignores `/project`: the repo's job (`v-kb start` adds it to `.gitignore`); vr never filters it.
 
 ### Routes
 
 | Route | Payload / response |
 |---|---|
 | `GET /api/worktrees` | `{repo, home, baseRef, worktrees: [{path, name, branch, head, detached, key, exists}]}`; `home` is the worktree `vr open` started the server for, or null (unset, gone) |
-| `GET /api/log?wt=` | `{wt, baseRef, baseFound, base (merge-base sha), head, commits: [{sha, short, subject, author, date}]}` newest first; `baseFound` false when the merge-base fell back to the root commit |
-| `GET /api/diff?wt=&mode=&from=&to=&path=` | `{wt, mode, baseRef, baseFound, since, repoState, base, target, patch, files: [{path, oldPath, status, additions, deletions, binary, large, hash}]}` (`repoState` = `gitx.repo_state`; in the worktree and since views a path in its `unmerged` gets status `unmerged`, `_mark_unmerged`), plus `from`, `to` (the selection as full shas, oldest first) in commits mode (see below) |
+| `GET /api/refs?wt=` | `{wt, default, baseRef, refs}`: `default` the base without `baseRef`, `refs` = `gitx.branch_refs` (the page's base suggestions) |
+| `GET /api/log?wt=` | Legacy (scripts, tests; the page uses `/api/graph`): `{wt, baseRef, baseFound, base (merge-base sha), head, commits: [{sha, short, subject, author, date}]}` newest first; `baseFound` false when the merge-base fell back to the root commit |
+| `GET /api/graph?wt=&uncommitted=` | `viewed.graph_payload`: `{wt, baseRef, baseFound, base (merge-base), head, branch (current or paused, else null), rev (viewed history), truncated, hidden, baseRefs: [{name, kind}] (refs on the merge-base), worktree: null \| {units: [unit]}, worktreeChecked (false with `uncommitted=0`: no snapshot was taken and `worktree` is null; the page keeps its last one), nodes: [{sha, short, parents: [sha], subject, body, author, date, aid, merge, refs: [{name, kind}], units: [unit] \| null}]}` (`body`: the message after the subject line, trailing blank lines dropped, '' when none). Nodes are `gitx.graph(wt, merge-base)` (newest first, topo order, at most 1000). `refs` kinds: `head` (`{name: "HEAD"}`, first, on HEAD's node), `current` (the checked-out branch), `branch`, `tag`, `remote`. `units: null` is a merge vr can't split (octopus, git < 2.36); `[]` an empty commit or a clean merge. `worktree` is non-null when the snapshot tree differs from HEAD's tree (or, with no HEAD, from the empty tree); its units are `gitx.patch_ids(HEAD, snapshot)`. `unit = {path, oldPath, status, pid, seen, n, rb, via, adopt}` (review fields as for pieces, below; the worktree's units take `rb` from `rb_worktree` and never `adopt`) |
+| `GET /api/diff?wt=&mode=&from=&to=&path=` | `{wt, mode, baseRef, baseFound, repoState, viewedRev, base, target, patch, files: [{path, oldPath, status, additions, deletions, binary, large, hash, newLines, pid, review}]}` (`repoState` = `gitx.repo_state`; in the worktree view, and in commits mode with `to=worktree`, a path in its `unmerged` gets status `unmerged`, `_mark_unmerged`), plus `from`, `to` (the selection as full shas or the literal `"worktree"`, oldest first) in commits mode (see below). With `path=`, files carry no `pid` or `review` |
+| `GET /api/viewed?wt=&mode=&from=&to=` | `{wt, mode, from, to, rev, files: [{path, pid, review}]}`: `/api/diff`'s review facts without the patch (same machinery, same errors) |
+| `POST /api/viewed` | Body `{wt, mark: bool, client, keys: [{path, pid, unit?}], view: {mode, from?, to?}, implied?: bool}` -> `{n0, rev, n}` (`n` events written, numbered `n0 …`). 400s: `keys must be a non-empty list`; `too many keys (max 5000)`; `bad path` (not a string, empty, NUL, over 4096 chars); `bad pid '…'` (not `PID_RE`); `bad unit '…'` (not `worktree` or a full sha); `bad view mode '…'`; `bad view end '…'` (from/to not a full sha or `worktree`); `bad client` (not `^[A-Za-z0-9_-]{1,64}$`); `mark must be true or false`; `unknown commit 'abc1234' (unit)` (a unit naming no commit, one `cat-file --batch-check`). Keys are deduplicated by (path, pid), the entry with a `unit` winning. The server builds `ctx` (`viewed.py` line format); only `view.mode/from/to` and `implied` come from the body. Then publishes `{type: "changed", what: "viewed", rev, from: n0, client, keys: [[path, pid, "mark"\|"unmark"]] \| null (over 500 keys)}` (no `wt`: the history is repo-wide) |
 | `GET /api/file?wt=&rev=&path=` | `{wt, rev (resolved sha), path, text}`; `rev` = commit/tree sha or `worktree` (default); 404 if absent |
 | `GET /api/threads?wt=&target=&base=` | `{wt, key, target, base, threads: [thread + anchor + pin + can], others}` (see below; `others` = `Store.other_reviews()`, the branch's empty list names where the threads went); `pin` = `pin.info` against the live code: `{pin: pinned\|outdated\|orphan\|lost, path, lines, anchorState, repinTo, why, fileExists}`; `can` (below) |
 | `POST /api/threads` | body `{path, lines: [s, e] \| n, side?: new\|old, body, rev?, base?}` -> 201 thread + anchor. Written as `user`. |
-| `POST /api/threads/<T-NNN>/reply` | `{body}` -> thread (op comment); refused (`can.reply`) while a run is on it |
-| `POST /api/threads/<T-NNN>/resolve` | `{kind?: manual\|code-change\|answered\|wontfix\|discarded, commit?: sha\|"worktree", body?}` -> thread; refused (`can.resolve`) when already resolved or while a job is queued or running on it; kind `discarded` is the discard action (`can.discard`) |
+| `POST /api/threads/<T-NNN>/reply` | `{body}` -> thread (op comment) |
+| `POST /api/threads/<T-NNN>/resolve` | `{kind?: manual\|code-change\|answered\|wontfix\|discarded, commit?: sha\|"worktree", body?}` -> thread; refused (`can.resolve`) when already resolved; kind `discarded` is the discard action (`can.discard`) |
 | `POST /api/threads/<T-NNN>/reopen` | `{body?}` -> thread; 409 "T-NNN is already open" |
 | `POST /api/threads/<T-NNN>/sent` | `{body?}` -> thread (event `sent`); refused per `can.send` |
 | `POST /api/threads/send-open` | `{}` -> `{sent: [ids]}`: `sent` event on every thread `can.send` allows, checked and written under one lock (a repeated request sends nothing twice) |
-| `POST /api/threads/clear-lost` | `{body?}` -> `{cleared: [ids]}`: resolves as `discarded` every open thread whose pin is `lost` and that `can.discard` allows (so not one with a job queued or running), checked and written under one lock with one live snapshot (a repeated request clears nothing twice); 409 "Nothing cleared: " + `pin.why_held` mid-rebase or mid-merge. `body` goes on each resolve comment. |
-| `POST /api/threads/<T-NNN>/ask` | `{mode: answer\|fix\|verify\|triage, force?}` -> 202 job dict from `runner.enqueue`; 409 with `runner.why_not_ask`'s reason, "a job for T is already queued/running (id)" (with `job`), or the dirty guard (with `force: true`) |
+| `POST /api/threads/clear-lost` | `{body?}` -> `{cleared: [ids]}`: resolves as `discarded` every open thread whose pin is `lost` and that `can.discard` allows, checked and written under one lock with one live snapshot (a repeated request clears nothing twice); 409 "Nothing cleared: " + `pin.why_held` mid-rebase or mid-merge. `body` goes on each resolve comment. |
 | `POST /api/threads/<T-NNN>/repin` | `{lines?: [s, e], path?, body?}` -> thread (op repin, as `user`). Without lines: where its code is now. Refused per `can.repin` (pins held), and 409 when there is nowhere to put it (code not found without lines, a range past the end) |
 | `POST /api/threads/<T-NNN>/discard` | `{body?}` -> thread (resolve, kind `discarded`); refused per `can.discard` |
-| `POST /api/threads/repin-auto` | `{}` -> `{repinned: [ids]}`: every open orphan with `repinTo`; 409 with `pin.why_held` mid-rebase or mid-merge |
-| `POST /api/jobs/<id>/stop` | `{}` -> `runner.stop` result or `{id, stopping: true}` |
-| `GET /api/jobs` | `{jobs: [job]}` |
+| `POST /api/threads/repin-auto` | `{}` -> `{repinned: [ids], failed: [{id, error}]}` (`pin.auto_repin` = `pin.sync(near=True)`, as `user`): every open orphan with `repinTo`; publishes `changed/threads` when any; 409 "Nothing repinned: " + `pin.why_held` mid-rebase, mid-merge or mid-bisect (the page's **Repin N**) |
 | `GET /api/events?wt=` | SSE (below) |
 | `GET /`, `/<file>` | Static files from `vr-ui/` (next to the package; `ui_dir` overrides). `/` -> `index.html`. Traversal outside the dir -> 404. `.js` is `text/javascript`. Non-GET -> 405. |
 
-Error bodies are `{error}` plus `ApiError.data` / `StateError.data`: `job`
-(the job id) on a refusal that holds only while that run is on, `force:
-true` on the dirty guard.
+Error bodies are `{error}` plus any `ApiError.data` / `StateError.data`
+(no route sets any now). The removed routes (`/api/threads/<T>/ask`,
+`/api/jobs`, `/api/jobs/<id>/stop`) are 404.
 
 **Thread actions** (`can`, `why_not`). Every non-broken thread in
 `/api/threads` and in a write route's reply carries `can: {reply, resolve,
-discard, send, repin, answer, fix, verify, triage}`, each `null` when the
+discard, send, repin}`, each `null` when the
 action applies now or a sentence saying why not (ready for a tooltip or
 toast). The route for each action refuses exactly when its key is non-null,
-with that sentence as a 409 `error` (and `job` when a run is the reason);
+with that sentence as a 409 `error`;
 the check and the write happen under one store lock. A broken row has every
 key set to "T-NNN is broken" (its routes answer 400, as `store.apply` says,
-except `sent` and `ask`: 409). The rules, first match wins:
-- A run on the thread (`runner.running_job`): `reply` waits for a running
-  one only (a queued run reads the reply when it starts); `resolve`,
-  `discard`, `send` wait for a queued or running one ("Claude is fixing
-  T-NNN; resolve it when the run ends", the verb from the job's `doing`).
-  Ask modes: "a job for T-NNN is already queued (id)".
+except `sent`: 409). The rules, first match wins:
 - `send`: `store.why_not_send` (broken, resolved, already sent, your turn).
 - `resolve`, `discard`: "T-NNN is already resolved" on a resolved thread.
 - `discard`: `pin.why_not_discard` (pins held, or the thread still pinned).
 - `repin`: "T-NNN not repinned: " + `pin.why_held`; a resolved thread may be
   repinned. Whether there is code to pin to without picked lines is not in
   `can` (the route answers 409 then; `pin.repinTo`/`pin.lines` tell).
-- `answer`, `fix`, `verify`, `triage`: the runner is installed, then
-  `runner.why_not_ask` (open; Fix not on a question, the old side or a gone
-  file; verify/triage by pin state, not while pins are held). The UI-only
-  rule that Answer waits on the user's turn is not in `can`.
 - `reply` on a resolved thread applies (a comment reopens nothing).
 `reopen` is not in `can`: it applies exactly when `status` is `resolved`.
 
@@ -324,7 +442,13 @@ immediately (the stat watch will also report it).
 - `head`: merge-base .. HEAD commit.
 - `commits`: `from` and `to` are the oldest and newest selected commits,
   both inclusive; base = `from`'s first parent (empty tree for a root
-  commit). `to` defaults to `from` (or HEAD); `from` defaults to `to`, so
+  commit). Either end may be `worktree`, which is always the newer end
+  (`from=worktree&to=X` is swapped): `X..worktree` diffs `X`'s first
+  parent .. the snapshot tree; `worktree..worktree` diffs HEAD (the empty
+  tree with no commits) .. the snapshot (the uncommitted change alone).
+  Two commits where neither is an ancestor of the other are refused: 400
+  `commits 1a2b3c4 and 5d6e7f8 are not on one line of history (neither
+  contains the other)`; with `to=worktree` any branch commit is related. `to` defaults to `from` (or HEAD); `from` defaults to `to`, so
   `to=<sha>` alone is one commit. Given newest first (`to` an ancestor of
   `from`), the two are swapped. Both must be commits of the branch,
   merge-base..HEAD (`gitx.on_branch`), else 400: an unknown rev names its
@@ -333,14 +457,20 @@ immediately (the stat watch will also report it).
   `commit 80271eb (main) is not on feature/rate-limits` (the rev in
   brackets when it was not a sha); a bare `mode=commits` on a branch with
   no commits of its own is `no commits on <branch> since <base>`.
-  `commit_range(wt, frm, to) -> (from, to)` holds these rules; `/api/diff` returns its result as
-  `from`/`to`, so a short sha or a bare `mode=commits` comes back resolved.
-- `since`: `hub.get_since(wt)` .. `snapshot()`; 404 "no Claude fix has
-  run in this worktree since the vr server started" (the snapshot is in
-  memory only).
+  `commit_range(wt, frm, to) -> (from, to)` holds these rules and
+  `commits_view` adds base and target; `/api/diff` returns its result as
+  `from`/`to` (the literal `"worktree"`, never the snapshot sha), so a
+  short sha or a bare `mode=commits` comes back resolved.
+- Any other mode (an old `since` included) is 400 `bad mode`.
 
-`patch` is `git diff -M -U3 base target` (a/ b/ prefixes) concatenated
-per file, ready for `parsePatchFiles`. Chunks pair with `files` in order;
+`patch` is `git diff` with gitx's pinned settings (`PID_CFG`, `PID_DIFF`:
+myers, `-M -U3`, a/ b/ prefixes, no textconv, no user `diff.relative`,
+`orderFile` or submodule format) concatenated per file, ready for
+`parsePatchFiles`; git's abbreviated `index` lines and the worktree's
+attributes are kept, and undecodable bytes are shown as U+FFFD. Lockfiles
+are left out by literal path (`_lock_excludes`: an entry whose new path
+is one, and its old path unless another entry has it), so a file renamed
+away from a lockfile name shows as a rename. Chunks pair with `files` by path (`gitx.pair_chunks`);
 a type change is two `diff --git` sections with the same header line and
 stays one chunk (the UI joins the halves into one file diff). Each file
 has `newLines`: the new side's line count (`gitx.line_counts` at the
@@ -352,10 +482,43 @@ lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `go.sum`,
 listed in `files` with their counts but their hunks are left out of
 `patch`. `?path=<p>` (new or old path) returns just that file, never
 flagged large. `status` is `added|modified|deleted|renamed|type-changed`, or `unmerged` (above). Copies are not detected (`-M` only): a copy is `added`.
-`hash` is the sha1 of the file's patch chunk (key for "viewed"), taken
-before the size check so a patch over 400 KB has one too; a lockfile left
-out of the patch gets the sha1 of its `git diff --raw` line (both blob
-shas). It is null only if git gives neither. `since` is the stored since-Claude tree or null.
+`hash` is the sha1 of the file's patch chunk: the display and reuse
+identity (the page reuses an unchanged file's DOM), not the viewed key.
+It is taken before the size check so a patch over 400 KB has one too; a
+lockfile left out of the patch gets the sha1 of its raw entry (both blob
+shas).
+
+`pid` is the file's own key in the viewed history: its unit id over this
+view's base..target (`gitx` "Change identity"), read off the displayed
+chunk (raw bytes; one `patch-id` call for the view), or, when the shown
+patch could differ from the id patch (a header-only chunk that is not a
+lockfile's, which hashes the abbreviated `index` line; or a `diff`
+attribute on a changed path, one `check-attr`), from `gitx.patch_ids`. `review` (`viewed.review_files`)
+carries the facts the page derives the file's viewed state from:
+
+```
+review = {pid, unit: sha | "worktree" | null,     # set in single-unit views
+          seen, n,                                # own key: on, its last event's n (0: never)
+          rb,                                     # only when pieces is null: in worktree and head,
+                                                  # a whole-view key of this mode and branch was
+                                                  # marked at another pid; in commits mode, an unseen
+                                                  # covers unit has rb
+          pieces: null | [piece],
+          covers: null | [piece]}                 # pieces null only: the branch's units in the file's
+                                                  # change; a mark writes them, the state ignores them
+piece = {unit: sha | "worktree", path, pid, seen, n,
+         rb,                                      # read before at another version (rb_unit / rb_worktree)
+         via: null | {path, pid, n},              # an on key that makes it read by alias
+         adopt}                                   # on, but not yet marked as this commit's: the page
+                                                  # re-marks it with its unit (implied)
+```
+
+`pieces` is null with no HEAD, over the 2000-commit cap,
+when the view's commits leave merge-base..HEAD (a "merge develop in"
+commit, a range across one), when a commit's units are unknown, and for
+a file no unit matched. `seen` and `via` are separate: a piece is read
+when `seen` or `via`. `viewedRev` is the history's rev the review was
+computed at.
 
 **Thread + anchor** (`/api/threads`, write routes): the store thread dict
 plus `anchor: {state: current|moved|changed|outdated|uncommitted, path,
@@ -379,101 +542,180 @@ commit (`src` = `commit` = rev); otherwise from the working tree via
 the merge-base). A commit `rev` other than HEAD must be on the branch
 (merge-base..HEAD), and a commit `base` must be the merge-base or on the
 branch, else 400 (`commit <sha7> is not on <branch>`): threads are made
-on the PR's code only. Tree revs (worktree and since snapshots) pass.
+on the PR's code only. Tree revs (worktree snapshots) pass.
 
 **SSE** `GET /api/events?wt=`: `text/event-stream`, one JSON object per
-`data:` line. First `{type:"hello", wt, since}` (`since`: the stored
-since-Claude tree or null, so a page learns of a restart that lost it). Every `poll` seconds (2 s)
+`data:` line. First `{type:"hello", wt, viewedRev}` (`viewedRev`: the viewed
+history's rev). Every `poll` seconds (2 s)
 stat() of `<gitdir>/HEAD`, `<gitdir>/index`, `<common>/packed-refs`, the
 branch ref, and the threads dir plus each thread file (no git status):
-`{type:"changed", what:"git", wt}` / `{type:"changed", what:"threads", wt}`.
-Plus every hub event for this worktree (or without `wt`), `{type:"since",
-wt, tree}`, and every job state change (a job event carrying `job`) from the
-runner whatever its `wt` (one queue serves all worktrees, so a page can show
-what holds its job up); another worktree's `text_delta` and `tool` events
-are not forwarded. `{type:"ping"}` after `HEARTBEAT` (15 s) idle: an event, not an SSE comment, so the page's watchdog (`live.js`) hears a quiet server.
-
-## vr/runner.py
-
-Headless `claude -p` jobs for Ask Claude. One daemon worker thread runs one
-job at a time; the rest wait FIFO. State is in memory (module globals).
-
-| Function | Description |
-|---|---|
-| `enqueue(hub, wt, thread_id, mode, force=False) -> job` | Queue an `answer`/`fix`/`verify`/`triage` job (verify: read-only, asks whether the changed code addresses the first comment). `hub` may be None. ValueError: bad mode, unknown thread. `store.StateError` (409 at the server): `why_not_ask`'s reason, a job for that thread already queued/running (data `job`), or (`DirtyGuard`, a StateError with data `force: true`) the dirty guard refused Fix. |
-| `why_not_ask(wt, th, mode, held=None, p=None, live=None) -> str` | '' when mode applies: not broken, open ("T is resolved; reopen it first"); Fix not on a question, not on the old side, not when the file is gone (facts only, no advice: whether Answer applies is the page's to say); verify/triage by `pin.why_not`. `held`, `p` (pin state) and `live` (`pin.live_targets`) are computed when not given. `server.why_not` reports it in `can`. Checked at `enqueue` and again when the job starts (a failed job "Not run: …"), where one `live` snapshot serves the check, the prompt and a Fix's since tree. |
-| `doing(job) -> str \| None`, `DOING` | A run's verb by mode for refusals: "fixing", or "about to fix" while queued; None once ended. Every public job dict carries it as `doing`. |
-| `claude_bin()`, `NOT_STARTED` | `$VR_CLAUDE` or `claude`; the sentence for `nice`'s 127/126 (claude not found / not executable). |
-| `running_job(wt, thread_id, queued=False) -> job \| None` | The running job on that thread (a queued one hasn't read the thread yet, so it counts only with `queued=True`: for resolve, discard and send). |
-| `READ_CMDS`, `TOOLS`, `FAIL_TEXT` | The read-only Bash rules every mode allows (git diff/log/show/status/ls-files/ls-tree/grep/blame, ls, file, head, wc); the allowlist per mode; the sentence a failed run's `error` leads with, by result subtype. |
-| `stop(job_id) -> job \| False` | Queued: dropped, state `stopped`. Running: sets `stopping: true` on the job and publishes it, SIGINT to the process group, SIGKILL after `STOP_GRACE` (5 s); returns the job plus `stopping: true`. The stopped job's `error` is only the runner's reason (timeout, shutdown; plus Claude's partial edits), never the child's stderr: a user's stop has none. False if not queued/running. |
-| `shutdown(grace=STOP_GRACE) -> int` | Stop every queued/running job (SIGINT the process groups, SIGKILL after `grace`), error "stopped: vr server shut down". Called from `server.serve()`'s finally and `atexit`. Returns how many jobs it stopped. |
-| `list_jobs()` / `jobs() -> [job]` | Last 50 jobs, oldest first. |
-| `get_job(id) -> job \| None`, `wait(id, timeout=None) -> job \| None` | Lookup; block until the job leaves queued/running. |
-| `dirty_reason(wt, thread) -> str \| None` | Dirty guard: the anchored file differs from HEAD (worktree or index), unless its blob id is exactly what an earlier Fix job in this process left. A Fix marks a changed path only when it was clean (HEAD's blob) or Claude's before the run; a forced Fix over the user's edits removes the mark. |
-| `build_prompt(wt, thread, mode, live=None) -> str` | `Review thread T from vr …:` + the `vr show T --now` text (`cli.thread_text`, `cli.now_view`/`format_now`; never a NUL, which argv cannot carry) + mode instructions. The leading line keeps the argv value from starting with `-`. |
-| `build_command(wt, prompt, mode, session=None) -> argv` | `nice -n 10 claude -p PROMPT --output-format stream-json --verbose --include-partial-messages --append-system-prompt-file vr/claude-rules.md --json-schema SCHEMA --max-turns 15 --permission-mode dontAsk --allowedTools …` (+ always `--disallowedTools Bash(git diff *--output*),Bash(git log *--output*),Bash(git show *--output*)`, Fix adds `Edit(//<wt>/project/reviews/**),Write(…)`; + `--resume <claude_job_session>`). `$VR_CLAUDE` overrides the binary name. |
-
-Job dict: `{id, wt, thread_id, mode, force, state: queued|running|done|failed|stopped,
-created, started, ended, run: "R-NNNN"|null, cost, turns, denials: ["Tool: summary"],
-tools: [{name, summary, id, denied}] (last 30; `denied`: the permission rules refused the call),
-text (streamed text: plain text deltas, then the StructuredOutput `reply` as it streams; last 20k chars), error,
-comment: "cN"|null, resolved: bool, action, session_id, edited: [path] (files the Fix changed, done or not),
-since: tree|absent (a Fix's pre-run snapshot; the page offers Show since Claude only when it equals the hub's current one), late: bool (the reply was written before a newer user comment), stopping: bool (a stop was asked and the
-process has not exited yet; false in every state but running), doing: "fixing" | "about to fix" | … | null
-(`doing(job)`: the verb while queued or running, null once ended)}`. Claude's resolve at
-write-back is skipped when the thread was resolved meanwhile (StateError).
-
-Process: cwd = worktree top level, stdin /dev/null, environment inherited plus
-`VR_JOB=1`, own process group. Fix takes `gitx.snapshot()` first and calls
-`hub.set_since(wt, tree)`. Raw stdout goes to `<review>/runs/R-NNNN.jsonl`
-(numbered max+1, last 20 kept). Wall-clock cap 20 min (then stopped).
-
-Hub events (`hub.publish`): `{type:"job", wt, job_id, thread_id, state, job}` on every
-state change, and again (still running) when a tool chip turns denied; `{…, text_delta}` (coalesced ~150 ms, never empty;
-`ReplyScanner` decodes the reply out of StructuredOutput's `input_json_delta`) and
-`{…, tool: {name, summary, id, denied}}` while running, without `job` (so the hub's job view isn't overwritten). After a
-successful write-back also `{type:"changed", what:"threads", wt}`.
-
-Write-back (author `claude`): success = exit 0, a `result` event, not `is_error`,
-`subtype == "success"`. Then a `comment` op with `structured_output.reply`,
-events `[ask-answer|ask-fix]` (verify uses ask-answer), `run`. Late: when the user
-commented (not bookkeeping) after the comments the run read, the reply also gets event `late` and a line
-naming those comments, and nothing else happens (no resolve, repin or discard). The same holds when the thread is no longer open at write-back (resolved from the CLI during the run): the reply posts with a line saying so, without `late`. `claude_job_session`
-set to the result's `session_id` (`set` op, overwrites). Only that field is
-ever resumed; a failure saying "no conversation found" clears it. Fix + action `edit`: the reply gets an
-"Unverified: …" line unless it already says unverified. `resolve: true` (and
-action != need-input) adds a `resolve` op (separate empty comment, same `run`):
-kind `code-change` (edit, commit `worktree`), `answered` (commit null) or
-`wontfix` (commit null); verify + action `answer` resolves as `code-change` with
-commit = `anchor.suggest_resolving_commit` or `worktree`. Triage (its own schema:
-`reply`, `action: repin|discard|keep`, `path?`, `lines?`) never resolves: `repin` calls
-`pin.repin` (author claude; a bad range posts "Could not repin: …" and counts as keep),
-`discard` resolves as `discarded`, `keep` changes nothing. Missing `structured_output`: the raw `result` text is
-posted ("No structured reply; raw output: …"), action `need-input`, no resolve; a structured reply with empty text posts "(Claude returned an empty reply.)", and nothing at all "(Claude returned no reply.)".
-Failure (nonzero exit, `is_error`, non-success subtype such as
-`error_max_budget_usd`/`error_max_turns`, no result): state `failed`, `error` =
-a sentence (`FAIL_TEXT[subtype]`, else "Claude Code ended the run with
-'<subtype>'…"; "The claude process exited with status N." when there is no
-subtype; "Claude Code could not be started: <bin> was not found…" for exit 127 with no result (`NOT_STARTED`, 126: not executable), else "The run ended without a result…") + Claude's error text + stderr tail, no comment. Stopped: no comment. Every Fix (done,
-failed or stopped) records the paths it changed since its snapshot as
-Claude's edits (dirty guard) and lists them in `edited`; a failed or
-stopped one also names them in `error`.
-
-`vr/claude-rules.md` is passed with `--append-system-prompt-file`.
+`{type:"changed", what:"git", wt}` / `{type:"changed", what:"threads", wt}`;
+`Watch.refs_sig` (ref directories, so tags, other branches and fetched
+remotes; a commit changes it too): `{type:"changed", what:"refs", wt}`.
+Viewed: each stream keeps the rev it has sent (from `hello`), and sends
+every rev once, in order. A hub `changed/viewed` event (from `POST
+/api/viewed`: `{rev, from, client, keys}`) goes out as it is when its
+`rev` is newer and its `from` follows on (`from <= sent + 1`); when it
+skips revs (another process's write the poll has not seen, two POSTs
+published out of order) the stream sends a replay instead, as does the
+poll's own check of `viewed.rev_at` (other processes' writes):
+`{type:"changed", what:"viewed", rev: the log's rev, from: last sent +
+1, keys: [[path, pid, op]] | null}` (keys from `Fold.since`; null past
+500 or past the tail; no `client`, so every page applies it). A late
+hub event at or below the sent rev is dropped (the replay had it).
+Plus every hub event for this worktree (or without `wt`); another
+worktree's are not forwarded. There are no job events. `{type:"ping"}` after `HEARTBEAT` (15 s) idle: an event, not an SSE comment, so the page's watchdog (`live.js`) hears a quiet server.
 
 ## vr-ui/ (browser UI)
 
 Vanilla ES modules, no build. `index.html` loads `app.js` as a module at the
 end of `<body>`; no module touches the DOM at import time. Leaf helpers
 (`dom.js`, `fmt.js`, `md.js`, `model.js`, `api.js`, `toast.js`, `menu.js`,
-`chips.js`) and `state.js` never import feature modules. Feature modules may
+`chips.js`) and `state.js` never import feature modules. `graphlayout.js`,
+`review.js`, `viewfilter.js`, `commitnav.js` and `undo.js` import nothing and touch no DOM: node tests import them
+(`node --test vr-ui/tests/`, run by `vr/tests/test_ui.py`). Feature modules may
 import each other (the cycles are safe: no import is used at top level).
-`keys/` imports the features; nothing but `app.js` imports `keys/`, and
-nothing imports `app.js`. Cross-module refreshes go through the `state.js`
+`keys/` imports the features; outside it only `app.js` and `tooltip.js`
+(the key registry `keys/dispatch.js` and `keys/state.WIN_NAME`) import
+from `keys/`, and nothing imports `app.js`. Cross-module refreshes go through the `state.js`
 bus (`on`/`emit`).
 
-- `app.js`: entry point. `wire()` (DOM listeners), `main()`, `window.vr`.
+- `app.js`: entry point. `wire()` (DOM listeners), `main()` (drops the
+  legacy `vr:viewed-at:*` keys: `state.dropLegacyViewedAt`), `window.vr`.
+  The focus refresh reloads the diff only for `state.liveView()`.
+- `app.js` also imports `commitbar.js` for its bus subscriptions.
+- `tooltip.js`: the controls' tooltips, from the key registry
+  (`keys/dispatch.ACTIONS`). A control with a key equivalent names it:
+  `data-action="commit.older"` (several ids, space-separated, give a row
+  each; every id must be a `bindings.js` id); its tooltip is the action's
+  `tip` and its keys (at most three) as `<kbd>` chips (`pretty`), a window
+  note when the binding works in one window only ('(files)') or in visual
+  mode, then the element's own line, `data-tip` (the commit it goes to,
+  why it is disabled; `\n` breaks lines). An element with only `data-tip`
+  gets the same tooltip with that line alone. `setTip(el, text)` writes
+  `data-tip` ('' drops it; a shown tooltip follows), `tipText(el)` reads
+  it (the toast of a disabled control: `keys/lists.compare`,
+  `card.repinToPick`). `initTooltips()` (from `app.wire`, after
+  `initKeys`): one `#vr-tip` (`role=tooltip`, `pointer-events: none`),
+  shown 300ms after a mouse rests on a control (at once when moving on
+  from a shown one within 400ms; never for touch or pen), at once when
+  keyboard focus lands on one (`:focus-visible`, never a text box); hidden
+  on Esc (not taken: Esc still acts), a scroll anywhere, a pointerdown
+  (until the pointer leaves that control), the pointer or focus leaving,
+  window blur or resize, or the control leaving the page or losing its
+  text (a 250ms poll while shown, which also follows a changed `data-tip`).
+  Placed below the control, centred, above it when it would run under the
+  status line or off the bottom, beside a wide row (≥200px: the commit
+  graph) or a menu item (right, else left) so walking a list never hides
+  the next rows, always inside the viewport. While shown the control, and
+  a focused control inside it (the Viewed checkbox in its label), gets
+  `aria-describedby="vr-tip"` (removed on hide, other ids kept); a label
+  that only repeats the control's accessible name and the `<kbd>` glyphs
+  are `aria-hidden`, the keys read out by `dispatch.spoken` in a
+  `.sr-only` span. Controls with `data-action` carry no `title`.
+  `vr-ui/tests/tooltips.test.mjs` fails on an unknown action, a
+  `data-action` element with a `title`, or a tooltip text (title,
+  `data-tip`, `setTip`, `bindAction`, `viewfilter.TITLE`) that spells a
+  key ('(J)', '(Space r)', '(zM …)').
+- `viewfilter.js` (pure): the inbox and the view filter's rules (DESIGN
+  §3.3, The inbox). `FILTERS` (`inbox`, `all`), `LABEL` / `TITLE`
+  (button text and tooltip), `validFilter(v)` (anything else, an older
+  vr's four filters included, is `inbox`), `otherFilter(v)` (`zv`),
+  `inInbox(state, open = 0)` (state: `review.fileState`'s `none | unread
+  | partly | changed | viewed`; in: unread, partly, changed, or `open` >
+  0), `inboxClear(files)` (files non-empty and none with `f.inbox`),
+  `wantsHidden(filter, f, clear = false)` (Inbox, not clear, `!f.inbox`
+  and not `f.revealed`), `hiddenNote(n)` ('N viewed hidden', '' for 0),
+  `clearNote(n)` ('Inbox clear · N files viewed'), `fallbackIndex(keep,
+  i)` (first kept at or after i, else last kept before, else -1),
+  `foldWhy(close, {query, loaded, shut})` (why the tree's Collapse /
+  Expand all can't act, '' when it can), `totalText(shown, total)`.
+- `commitnav.js` (pure): moving between commits. `W` ('worktree'),
+  `commitOrder(rows)` (the graph's rows newest first -> the review order,
+  oldest first: the commit rows reversed, then `worktree`; no base /
+  more), `position(order, from, to)` (`{lo, hi, n}` 1-based, either end
+  order; null when an end is not in order, e.g. outside commits mode),
+  `positionText(p)` ('3 / 7', '2–4 / 7', '' for null), `stepId(order,
+  from, to, dir)` (dir -1: the one before the older end; 1: the one after
+  the newer end; outside a commits view -1 is the newest node and 1 is
+  null), `nextUnread(order, unread, from, to)` (the first id after the
+  newer end for which `unread(id)`, wrapping to the start, never inside
+  the view; outside a commits view the first such id; null when none),
+  `landing(order, unread)` (the first such id, or null).
+- `undo.js` (pure): the viewed undo stack and the toast's words. An
+  entry `{v, keys, was: [bool] (each key's on-state before), paths?,
+  label?}`. `createUndo(max = MAX (200))` -> `{push(e, {merge}) (e joins
+  the top entry's group when merge and the same v, else a new group;
+  sets e.group; the oldest drops past max), pop(), top(), group(g) (its
+  entries on the stack, oldest first), popGroup(g) (the top run of g,
+  newest first), size, clear()}`; `revertKeys(e)` (the keys whose `was`
+  differs from `e.v`: what an undo writes back to `!e.v`),
+  `groupText(entries)` ('Viewed foo.go', 'Viewed 3 files' (paths
+  deduped), 'Marked foo.go not viewed', 'Marked 1a2b3c4 read', 'Marked 2
+  commits read'), `undoneText(entries)` ('Undid: ' + groupText).
+- `graphlayout.js` (pure): `layout(rows)` for rows newest first
+  (`{id, parents}`: the `worktree` row, the commits in topo order, then
+  `base` or, when the graph was cut, `more`; a parent not among the rows
+  is drawn as a stub) -> `{width, rows: [{id, col, segs: [{x1, y1, x2,
+  y2, stub?}]}]}`: x in lanes, y in [0, 1] within the row (0 top, .5 the
+  node, 1 bottom), so every segment lies in its own row. A node takes the
+  leftmost lane expecting it (other lanes expecting it converge on it),
+  else the first free one; its first parent keeps the lane (two tips of
+  one parent keep theirs until the parent's row), other parents take the
+  first free lane right of it or join the lane already expecting them;
+  lanes never shift and are reused once free; deterministic.
+  `ancestors(byId, id)` (reflexive), `isAncestor(byId, a, b)` (a is b or
+  reaches it), `orderPair(byId, a, b)` (`{from, to}` older..newer, null
+  when neither contains the other; `worktree` is newer than every commit),
+  `rangeIds(byId, from, to)` (what `to` reaches and from's first parent
+  does not: the rows a commits view diffs, as the server's
+  `rev_list(to, ^parent1(from))`; empty when `from` is not a row).
+- `review.js` (pure): the page's viewed derivation (DESIGN §2, Viewed).
+  `seenKey(path, pid)`; the seen map is `seenKey -> {on, n}` (a key's
+  last event; a key the map lacks falls back to the payload's `seen`/`n`).
+  `pieceSeen(seen, p)` (own key on, or `p.via` on). `keysOf(review, path,
+  {unmark})` (own key with `review.unit`, every piece and every `covers`
+  unit with its unit; on unmark also their `via` keys); `adoptKeys(units,
+  seen, uid = null)` (`{path, pid, unit}` of the `adopt` units still on in
+  `seen`, unit `uid` or the piece's own; never the worktree's) and `keysOfUnits(units, uid,
+  {unmark})`, both through `dedupe` (one entry per key in first-seen
+  order, a unit-bearing entry replacing a unit-less one in place, as the
+  server dedupes, so the i-th key sent is written at `n0 + i`).
+  `fileState(review, path, seen)` -> `{state: viewed|changed|partly|unread|none,
+  k, n, ownWins, uncovered}`: without pieces n = 1 and the own key decides
+  (changed = `review.rb`); with pieces viewed = every piece seen or
+  `ownWins` (own key on with an n above every unseen piece's), changed =
+  not viewed and some unseen piece has `rb`, partly = some seen;
+  `uncovered` = the unseen pieces of a file viewed by `ownWins`.
+  `nodeState(units, seen)` -> `{state: read|changed|partly|unread|empty|unknown, k, n}`
+  (`units` null: unknown; []: empty); `nodeDone(st)` (read, empty or
+  unknown). `reviewEntries(review, path)` / `unitEntries(units)` (seen-map
+  entries, covers included; via keys are on, at `via.n`), `ingest(seen,
+  entries, pending, held = null)` (an entry replaces the held one when its
+  n is at least as large; a key in `pending` is skipped, its latest entry
+  kept in `held`), `applyEvent(seen, ev, pending, held = null)` (a
+  `changed/viewed` event's i-th key at `ev.from + i`), `settled(own,
+  held)` (what a settled toggle leaves: `held` when its n is larger), `chunkKeys(keys,
+  maxKeys = 2000, maxBytes = 512 KB)` (one write as POST bodies under
+  `server.MAX_BODY`).
+- `marks.js`: `writeKeys(keys, mark, view = currentView(), {implied})`:
+  sets every key in `S.seen` at once (`{on: mark, n: 1e15 + S.opSeq}`,
+  above any server n) and in `S.pendingSeen` (a token per write), returns
+  the keys' previous values (`Map seenKey -> {on, n} | null`), and appends
+  the POSTs (`chunkKeys`) to one promise chain, so the server records
+  toggles in click order. On success each key still pending under this
+  write's token takes its real `n0 + i` (`rev` for every key if the
+  server's count differs), or the entry held for it meanwhile
+  (`S.heldSeen`, another tab's later write), and `S.viewedRev` rises to
+  `rev` when `n0` follows on from it (`state.advanceViewed`; a gap leaves
+  it); on failure the keys still held by this write go back to the held
+  entry or their previous value, 'seen-reverted' is emitted and "Could
+  not save viewed: …" toasted. A view reset since (`S.viewEpoch`) does not
+  stop queued POSTs (the body names its worktree; the history is the
+  repo's): their answers are ingested into the new seen map instead of
+  settling, and 'seen-reverted' re-derives; a failure there only toasts.
+  `currentView()`: `{mode}` or, in commits mode, `{mode, from, to}` with
+  the diff's full shas or `worktree`.
 - `dom.js`: `$`, `h`, `put`, `plural`, `editable` (text boxes only: no
   checkbox, button or select), `isToggle` (checkbox / radio: Space toggles it natively, Enter
   through the key layer), `keepFocus(fn)` (focus that fell to the page
@@ -500,31 +742,25 @@ bus (`on`/`emit`).
   'Added (symlink → <target>)', another non-plain mode 'Added (mode
   100755)'), `LINK` / `PLAIN` (the symlink and plain file modes)).
 - `model.js`: domain rules, no DOM (`FILTERS`, `visibleThreads` (filter plus
-  `S.stickyThread`), `inFilter`, `KIND_LABEL`, pins, job state (`state`
-  is queued, running, done, failed or stopped: `jobRank` 0 / 1 / 2,
-  `jobDone`, `jobActive`, `jobRunning`), `activeJob(S, tid)`,
+  `S.stickyThread`), `inFilter`, `KIND_LABEL`, pins,
   `whyNot(t, action)` (the one rule for a thread action: the server's
-  sentence in `t.can`, '' when it applies, ending in a full stop; the
-  page's own two rules on top: Answer waits on the user's turn, and a
-  refused Fix / triage adds 'aa asks for an answer' / 'av asks Claude to
-  verify it' when that ask applies), `whyPinsHeld(S)` (from
+  sentence in `t.can`, '' when it applies, ending in a full stop),
+  `whyPinsHeld(S)` (from
   `S.diff.repoState`: 'Rebase of feature/x in progress · router.go
-  unmerged: pin states are provisional until …', why Update, Clear and
-  Verify wait, as `pin.why_held`), `repinLines` (where p repins), `repinPick(S, t, sel)` /
+  unmerged: pin states are provisional until …', why Repin N and Clear
+  wait, as `pin.why_held`; `OP_TEXT` words each op, `bisect` included), `repinLines` (where p repins), `repinPick(S, t, sel)` /
   `whyNotPick` (lines picked in the diff: the draft's range or a visual
   selection, on t's side, in the Worktree view), `whyNoRepin` (p's toast,
   by pin state), `saidComments` (bodies that aren't repin notes: the
-  count and the row's last line, late replies included), `toolChip` (`{label, denied}`),
-  `toTriage` (orphan/lost only), `changedToVerify`, `toClear` (the
-  bulk actions' lists and counts: Claude not the last author (the
-  server's `lastAuthor`), no run on the thread), `fileOfThread` (null for
+  count and the row's last line, legacy late replies included),
+  `toRepin` (open orphans with `pin.repinTo`: Repin N's count) and
+  `toClear` (open lost threads: Clear N lost's count), `fileOfThread` (null for
   a broken thread, a file not in the diff, or an `uncommitted` anchor:
   the view doesn't show those lines, so the thread is 'panel'),
   `threadCounts`).
 - `chips.js`: `statusLetterEl(meta, fd)` (the A/M/D/R/T letter, tooltip
-  `fmt.statusText`), `badge(text, tone, {outline, count, mono, cut, title})` (the one
-  status primitive: `.badge.tone-*`; `cut`: free text such as a tool call,
-  one line with an ellipsis), `stateBadge` / `turnText` (turn or
+  `fmt.statusText`), `badge(text, tone, {outline, count, mono, title})` (the one
+  status primitive: `.badge.tone-*`), `stateBadge` / `turnText` (turn or
   resolution; the status line uses the same text), `pinBadge`, `anchorBadge`
   (moved / changed / outdated / uncommitted), `elsewhereBadge(th)` ('not in
   this diff', the row's and the card's, its tooltip saying why),
@@ -534,18 +770,21 @@ bus (`on`/`emit`).
   'bin' chip for a binary file, null for a change with no lines; tree and
   file header), status letters.
 - `menu.js`: `<details>` dropdowns, built once and updated in place
-  (`setMenuDisabled(d, on)`: any `details.menu`, index.html's commit
-  picker too; sets `aria-disabled` on its summary, and `initMenus` stops a
+  (`setMenuDisabled(d, on)`: any `details.menu`; sets `aria-disabled` on its summary, and `initMenus` stops a
   disabled summary's click, which Enter and Space also send); `initMenus()` closes them on outside click and on
   Esc (caught in the capture phase, so the key layer doesn't also act on it);
   an opening menu that would run past the viewport's right edge moves left,
   and one that would run under the bottom bars (status line, threads
   footer) opens upward (`.up`) when it fits (`fitMenu`). A menu opened from the keyboard (its summary focused)
-  moves focus to its `.on` or first item (`focusItem`, also used by
-  `controls.openCommitPicker`); a closing menu blurs focus left inside
-  its list. `menuItems(list)`: the items keys reach (not disabled or
-  hidden), walked by `keys/dispatch` `menuKeys` (j/k, arrows, Home/End;
-  Shift-Enter is a shift-click).
+  moves focus to its `.on` or first item; a closing menu
+  blurs focus left inside its list. `menuItems(list)`: the items keys
+  reach (not disabled or hidden; in the sidebar commit graph `.glist`,
+  its commit rows, never its base row), walked by `keys/dispatch`
+  `menuKeys` in a `.menu-list` or `.glist` (j/k, arrows, Home/End;
+  Shift-Enter is a shift-click; `x` and Esc in the commit graph are
+  graph.js's own listener). Items are `[text, fn, tip?, key?, attrs?]`:
+  `tip` is the item's `data-tip`, `attrs` go on its button (the Resolve
+  menu's `data-action`s).
 - `toast.js`: transient messages (bottom centre, in a `role=status`
   polite live region; errors are `role=alert`), with an optional inline
   action button; a `key` (a thread id, 'filter'; default the kind and
@@ -554,26 +793,50 @@ bus (`on`/`emit`).
   never stack; the timer pauses while the pointer or focus is on it
   (restarting in full); at most three show: past that the oldest plain
   (ok / info) toast goes first, the new one included, then the oldest
-  error, an action (undo) toast last. `toastError(what, e)` is the one wording for a failed
+  error, an action (undo) toast last. `life` (ms) overrides how long it
+  shows (default 8 s with an action, 6 s an error, else 4.5 s);
+  `toastShown(key)`: a toast with that key is up and not fading.
+  `toastError(what, e)` is the one wording for a failed
   action: `'<what>: <reason>'` ("Could not send to Claude: ...").
-- `state.js`: `S` (the full state shape), `store` (localStorage;
-  `viewedKey(f)` is per path and patch hash, `viewedAtKey(f)` holds the
-  hash a path was last marked viewed at, per compare view (the mode; in
-  commits mode the range), since each view has its own patch of a file),
+- `state.js`: `S` (the full state shape; `S.log` is the last `/api/graph`
+  payload, or `{wt, nodes: [], error}`; viewed: `S.seen`, `S.viewedRev`,
+  `S.pendingSeen`, `S.heldSeen`, `S.client` (this tab's id, 32 alphanumerics, sent as
+  POST /api/viewed's `client`), `S.viewEpoch`, `S.opSeq`, `S.logStale`),
+  `advanceViewed(from, rev)` (raise `S.viewedRev` to `rev` when events
+  `from..rev` follow on from it; false on a gap), `store` (localStorage), `liveView()` (not commits mode, or commits
+  ending at `worktree`: a view a git change or refocus reloads),
+  `legacyViewed(path, hash)` / `dropLegacy(path, hash)` (an older vr's
+  `vr:viewed:<path>:<hash>` mark), `dropLegacyViewedAt()` (every
+  `vr:viewed-at:*`), `dropLegacyViewed()` (every `vr:viewed:*`; for the
+  release after the migration, not called yet),
   `readUrl()` (validates the mode against `MODES`; returns a note when it
-  dropped one), `readPrefs()` (diff style and sort; the thread filter is
+  dropped one; `S.landing` when the URL has no `mode`; `S.base` from
+  `base=`, null when absent), `readPrefs()`
+  (diff style and `S.viewFilter` from `vr:fileFilter`, validated by
+  `viewfilter.validFilter`, default `inbox`; drops an older vr's
+  `vr:viewFilter` and `vr:sort`; `S.inboxClear` is set by
+  `files.applyViewFilter`; the thread filter is
   per worktree under `filterKey(wt)`, read back by `data.fetchThreads`
-  with a worktree's first list), `writeUrl({push})` (push: a picked view gets
-  a history entry; else the entry is replaced; one commit is `to=` alone),
+  with a worktree's first list), `isFolded(dir, which)` /
+  `setFolded(dir, which, shut)` (`which`: 'diff' | 'tree'; the shut
+  folders of `S.wt` under `vr:folds:<wt>` = `{diff: [dirs], tree:
+  [dirs]}`, '' the root, the key deleted when both are empty),
+  `migrateLegacyFolds(wt)` (an older vr's global `vr:fold:<dir|/>` keys
+  become the first opened worktree's diff and tree folds, then are
+  dropped; nothing when `vr:folds:<wt>` exists), `writeUrl({push})` (push: a picked view gets
+  a history entry; else the entry is replaced; one commit is `to=` alone;
+  `base=` when `S.base` is set),
   the bus, `effectiveStyle()` (unified at phone width or when
   the diff pane is under `SPLIT_MIN`, `S.centerNarrow`; else `S.diffStyle`;
   `isNarrow`, `NARROW`).
-- `api.js`: fetch; every non-GET sends `X-VR: 1`. Failures are
+- `api.js`: fetch; every non-GET sends `X-VR: 1`. `setCommonParams(fn)`:
+  params every request's query string carries, a request's own winning
+  (data.js: `{baseRef: S.base}`). Failures are
   `ApiError(status, message, data)`: status 0 and "the vr server is not
   reachable" when no response came, or "the vr server is not answering (no
   reply in 20 s)" when none was complete within 20 s (the request is
   aborted); `data` is the error body's other
-  fields (`job`, `force`); a non-JSON error body becomes its text
+  fields; a non-JSON error body becomes its text
   when short and plain, else `HTTP <status> <text>`. `post` refuses a
   body over 1 MiB (= server.MAX_BODY) before sending, as the
   server would: `ApiError(413)` 'request too large (limit 1 MB)', the
@@ -583,16 +846,20 @@ bus (`on`/`emit`).
   key and no `resetEpoch()` came since. A stale answer, and a 410 handed
   to onGone, reject with an ApiError marked `quiet`, which the loaders
   drop.
-- `data.js`: `start()` (worktrees, then events, jobs, log, diff; a failed
-  worktree list shows a Retry), `refresh()` (re-runs `start` when that never
+- `data.js`: `start()` (worktrees, then events, log, diff; a failed
+  worktree list shows a Retry; `openView()`: with `S.landing` it loads the
+  graph first, then `land()` picks the view (`graph.landingId()`: the
+  oldest node with something to read, in commits mode; none, or no
+  graph, the Worktree view) and the diff loads it, the URL then naming it
+  (replaced); without, the graph and the diff load at once), `refresh()` (re-runs `start` when that never
   got through; restarts a dead event stream; shows the loading note at
   once; lists worktrees before the log and diff, and a failed list ends it
   with 'Could not refresh: …' (a toast over a diff, else the pane with a
   Retry); while `S.gone` only re-checks), loads worktrees (a `?wt=`
   written another way (`fmt.normPath`) or naming a directory inside a
   worktree opens that worktree and the URL is corrected silently; an
-  unknown or deleted one falls back, in worktree mode, with a toast; no
-  `?wt=` opens the fallback silently. `fallbackWt()`: `S.home` (the
+  unknown or deleted one falls back, landing (`S.landing`), with a toast; no
+  `?wt=` opens the fallback silently, in the view the URL names. `fallbackWt()`: `S.home` (the
   worktree `vr open` started the server for), else the main checkout
   (`S.repo`) on a branch other than the base, else a worktree on such a
   branch, else the first; the gone notice's Open offers the same;
@@ -603,29 +870,52 @@ bus (`on`/`emit`).
   `switchWorktree`; it returns false when `S.wt` was not good, true
   otherwise, also when the list failed, unless `{report: true}` (Refresh):
   then the failure is thrown; `settleWorktree(all, repo)`: ok, gone,
-  removed or other, also for `recheckGone`), log (latest only; a failure shows in the picker
-  with a Retry; in commits mode a picked sha that left the log is toasted),
+  removed or other, also for `recheckGone`), the graph (`loadLog({refsOnly})`:
+  `/api/graph`, latest only; with `refsOnly` and a graph of this worktree
+  held it asks `uncommitted=0` and keeps the held `worktree`, or loads
+  again in full when HEAD moved; ingests every unit and via key into `S.seen`,
+  raises `S.viewedRev`, clears `S.logStale`, then `files.adoptUnits()`; a failure shows in the graph
+  section with a Retry; in commits mode a picked sha that left the graph is
+  toasted, and a picked `worktree` that is clean now says so;
+  `scheduleLog({refsOnly})` is the one debounced (250 ms) load every caller but the
+  graph's Retry, `S.logStale` and landing goes through: start-up, Refresh, a
+  worktree switch, a resync and the git and refs events (refs: `refsOnly`;
+  the burst's load is refsOnly only when every ask was); it returns a
+  promise settled when the load that serves it is done), viewed
+  (`loadReview()`: `/api/viewed` for the view on screen, latest only,
+  ingested; each file whose path and own `pid` match takes the new
+  `review`; any other difference reloads the diff when `liveView()`; then
+  `files.syncReview()`. `reviewSoon()` debounces it 250 ms),
   diff (`diffQuery`; `loadDiff({keepScroll, push})`: latest only, adopts the
-  server's full `from`/`to`, pushes history only once loaded; on a 4xx for
+  server's full `from`/`to` (or `worktree`), pushes history only once
+  loaded; ingests every file's `review` and raises `S.viewedRev`; the same
+  patch as on screen keeps the files with the new metas and runs
+  `syncReview`; then `files.migrateLegacy()` and `files.markImplied()`; on a 4xx for
   a non-worktree view falls back to worktree with one toast, on a 4xx for
   the worktree view lets `refreshWorktrees` check the worktree, on other
   failures restores the view on screen and toasts, or with no diff shows
   the error with a Retry, sets `S.diffError` (the panel note; the tree
-  renders nothing without `S.diff`) and still loads threads; a loaded
-  diff sets `S.since` from the payload, null included), threads (`loadThreads`
+  renders nothing without `S.diff`) and still loads threads), threads (`loadThreads`
   is coalesced: awaiting it means `S.threads` reflects a fetch started
   after the call; it reads against the worktree when there is no diff; a
   fetch whose `S.diff` was replaced meanwhile is dropped, its error too;
   a fetch sets `S.otherReviews` from the payload's `others`;
   `S.threadsLoaded`/`S.threadsError` drive the panel's loading and error
-  text), `applyUrl()` (popstate), `resetView(why)` (first shelves unsent
-  text with `why`, `unsent.js`) and `switchWorktree(wt, {push, mode,
-  from, to, why})`; `resetView` bumps the api epoch, so every load for the
-  old view is dropped. A 410 from any request is `worktreeGone(msg, {removed})`
+  text), `applyUrl()` (popstate; a URL without `mode` lands; another
+  worktree or base is a `switchWorktree`), `switchBase(ref)` (empty: the
+  default; sets `S.base`, then `switchWorktree(S.wt)`: the view resets and
+  lands, the URL gets a history entry),
+  `resetView(why)` (first shelves unsent text with `why`, `unsent.js`;
+  clears the viewed undo stack, `files.clearUndo`) and
+  `switchWorktree(wt, {push, mode, from, to, why})` (mode null, the
+  default, lands); `resetView` bumps the api epoch, so every load for the
+  old view is dropped, and empties the seen map, pending and held keys,
+  zeroes `S.viewedRev` and bumps `S.viewEpoch` (writes in flight are still
+  sent; their answers feed the new seen map, `marks.js`). A 410 from any request is `worktreeGone(msg, {removed})`
   (api.js onGone): `resetView`, `S.gone = {name, what, removed, msg}`, `closeEvents`;
   `S.wt` is kept (controls.renderWorktrees adds a disabled "(no longer on
   disk)" or "(removed)" option), the pane shows the notice (`S.gone.what`,
-  also the panel's and the commit picker's words) and an Open button for
+  also the panel's and the commit graph's words) and an Open button for
   the fallback. A later 410 re-shows the notice; a successful diff load
   clears `S.gone`.
 - `unsent.js`: text typed and not sent, kept when its view goes:
@@ -641,37 +931,50 @@ bus (`on`/`emit`).
   (`beforeunload`); on `pagehide` the shelf and the typed texts go to
   sessionStorage (`vr:unsent`) and come back on the shelf after a
   reload ("typed before the page reloaded").
-- `actions.js`: thread/job actions (`cardCtx`, `threadAction(t, action,
+- `actions.js`: thread actions (`cardCtx`, `threadAction(t, action,
   run)` (a key's way in: toasts `model.whyNot` or runs), `threadOp`,
-  `askThread` (a key's Ask through the card), `resolveThread`
+  `resolveThread`
   (`{draft}`: only the card's Resolve menu sends the reply box text),
   `reopenThread` (all toast on success and on failure, nothing when the
-  card ignored a repeat), stop (draws the answer's `stopping`), and the
-  bulk actions `SEND`, `UPDATE`, `CLEAR`, `VERIFY`: descriptors `{name,
+  card ignored a repeat), and the
+  bulk actions `SEND`, `REPIN`, `CLEAR`: descriptors `{name,
   why(), run()}` (why: '' or the reason it waits, `model.whyPinsHeld` for
   all but Send, which run() toasts instead); `bindAction(btn, d, tip)`
-  sets a button's disabled state and tooltip from why() and `busy(name)`;
+  sets a button's disabled state and tooltip line (`tooltip.setTip`) from
+  why() and `busy(name)`;
   each runs one at a time, toasting successes and failures once each;
-  Clear N lost is one `POST /api/threads/clear-lost` (the server skips
-  threads with a run on them) and its toast offers Reopen for every
+  Repin N is one `POST /api/threads/repin-auto` (busy key `repin`; toast
+  "Repinned T-002, T-005", or "Nothing to repin." on an empty list with
+  no failures, or the server's refusal; plus one error toast "Could not
+  repin T-003: <reason>" per entry in `failed`); Clear N lost is one `POST /api/threads/clear-lost`
+  and its toast offers Reopen for every
   thread it cleared; a resolve toast reads "T-029 resolved" for
   no reason, else "T-029 resolved: Fixed", with Reopen; a failed op
   toasts "Could not <verb> T-029: <reason>" (`OP_VERB`; a reason naming
   the thread reads "it ..."), and a resolve refused because the thread
   was resolved meanwhile (409) re-lists and names the resolution that
   stands ("it was already resolved (Won't fix · Claude)."); with nothing
-  to do Space s, Space u and Space a toast one info sentence each
-  (`NOTHING`: "Nothing to send.", "Nothing to update: ...", "No changed
-  threads to verify."); bulk toasts name
-  at most 4 ids (`fmt.idList`); `repinToPick(tid, pick)`; `cardCtx.showSince`,
-  `cardCtx.since()` (= `S.since`)).
+  to do Space s and Space u toast one info sentence each
+  (`NOTHING`: "Nothing to send.", "Nothing to repin."); bulk toasts name
+  at most 4 ids (`fmt.idList`); `repinToPick(tid, pick)`).
 - `live.js`: `/api/events` (`connectEvents`, `ensureEvents`, `closeEvents`;
   when the EventSource gives up (CLOSED) it runs `refreshWorktrees` and,
-  if the worktree is still good, reconnects with backoff; `hello` and
-  `since` events go through `setSince(tree)`, which redraws the compare
-  switch and every card's live part (Show since Claude follows the
-  snapshot's owner); refetches jobs, log, worktrees and the diff (which reloads
-  the threads; threads alone in commits mode) when a lost stream reopens;
+  if the worktree is still good, reconnects with backoff; refetches the
+  graph (`scheduleLog`), worktrees
+  and the diff (which reloads the threads; threads alone unless
+  `liveView()`) when a lost stream reopens, and that stream's `hello`
+  with a `viewedRev` above `S.viewedRev` counts as a key-less viewed event
+  (a first connect's is ignored: start-up loads everything);
+  `changed/viewed` (`onViewed`): this tab's own (`client` = `S.client`)
+  only raises `S.viewedRev` when it follows on (`advanceViewed`), else it
+  is a gap; keys that follow on (`from <= S.viewedRev +
+  1`) are applied (`review.applyEvent`, pending keys held) and
+  `files.syncReview()` re-derives, with no fetch; a gap or a key-less
+  event sets `S.logStale` and runs `data.reviewSoon()` (the graph is never
+  refetched for a viewed event: its rb and aliases wait for the next
+  load); `changed/refs` runs `scheduleLog({refsOnly: true})`; `changed/git` (600 ms
+  debounce) refreshes the worktrees, `scheduleLog()`s and reloads the
+  diff when `liveView()`;
   a watchdog (`feed`, `HEARTBEAT_MS` 35 s, a little over two of the
   server's 15 s pings) closes a stream that has been silent that long, or
   never opened (a hung server), marks it lost and reopens it with the same
@@ -679,49 +982,159 @@ bus (`on`/`emit`).
   `setLive(ok, {off})`: the dot, plus the header's `#conn` notice "vr
   server not reachable · retrying" once the stream has been down 2s,
   hidden when it reopens or is turned off (`closeEvents`); a git change
-  also refreshes the worktree names), jobs (`S.jobs` holds every
-  worktree's jobs; `model.jobFor`/`jobHere` keep a thread's job to
-  `S.wt`; `/api/jobs` seeds them without replaying "just finished"
-  effects, and an active job held before the request that the list lacks
-  ends as `stopped` with "The vr server restarted; this run was lost.";
-  `onJob` drops a snapshot whose state ranks below the held one
-  (`model.jobRank`: queued 0, running 1, ended 2), so a POST answer that
-  arrives after the stream never regresses a job; a state change (not
-  from the seeding list) redraws the card's buttons and the panel rows,
-  emits 'job-state' (the status line) and re-lists the threads, whose
-  `can` says what waits for the run (an ended Fix also reloads the
-  diff); `_stream` / `_tools` (`model.toolChip`s) are kept for this
-  worktree's jobs only), the header job bar (the running job, else the oldest queued,
-  named with its worktree when not this one; "+N queued" counts queued
-  jobs; "stopping…" while a stop is pending; updated in place, rebuilt when
-  the job, its worktree, thread or mode changes). A resync
+  also refreshes the worktree names); event types it doesn't know are
+  ignored. A resync
   after a lost stream clears card errors that said the server was
   unreachable (`Card.clearConnectionError`).
 - `controls.js`: left head: worktree (a gone `S.wt` as a disabled
-  option), compare modes ('since Claude' hidden without `S.since` unless
-  it is the mode; `setCompare` runs `start()` while no worktree list has
-  loaded; while `S.gone` the modes and the Commits menu are disabled,
-  their tooltip saying why (the Space c keys press the button and
-  toast a disabled one's tooltip: `keys/lists.compare`), commit picker (labels and
-  highlights by the full shas; loading and error states; every pick,
-  a Shift-Enter range included, closes it), the range label (`base →
-  target`; `commitLabel` writes a range 'from → to' too), style (`setStyle` stores the
-  setting; `applyStyle` re-renders files to `effectiveStyle()` and marks
-  the split button `.paused` when the effective style differs).
+  option), the whole-branch compare modes Worktree | HEAD (`setCompare`
+  runs `start()` while no worktree list has loaded; while `S.gone` they
+  are disabled, their tooltip's line saying why (`setTip`; the Space c keys press the
+  button and toast a disabled one's reason: `keys/lists.compare`), the
+  range label (`base → target`; in commits mode `graph.commitLabel()`),
+  the **Base** box (`#base`, `<Space>cb` `pickBase()`: `S.base`, or empty
+  with the default as placeholder; Enter or a picked suggestion applies
+  it through `data.switchBase`, an emptied box returns to the default, Esc
+  and a blur leave it unchanged; `/api/refs` fills `#base-refs` on focus;
+  a ref starting with `-` or holding spaces is refused with a toast),
+  style (`setStyle` stores the setting; `applyStyle` re-renders files to
+  `effectiveStyle()` and marks the split button `.paused` when the
+  effective style differs), `initViewControls()` / `renderViewControls()`
+  (the Files header's `#vfilter` seg: one button per
+  `viewfilter.FILTERS`, `aria-pressed` and `.on` on `S.viewFilter`,
+  calling `files.setViewFilter`; re-rendered on 'view-filter'). It
+  re-exports graph.js's `renderCommits`, `resetCommitAnchor`,
+  `seedCommitAnchor`, `pickCommit`, `focusGraph`, `newerCommit`,
+  `olderCommit`, `goNextUnread`, `goPrevUnread` and `landingId` (data.js
+  and keys/ import them from here).
+- `graph.js`: the commit graph (`#commits-list.glist.graph` in the
+  sidebar's `#graph-box`, header `#graph-sum`: 'N of M to read' or 'all M
+  read' (`.done`), over the review order) from `S.log`. Rows: the
+  uncommitted changes (`worktree`, when `/api/graph` has `worktree`), the
+  commits, then the base (its short sha and `S.baseRef`, or 'root: <base>
+  not found' with `.warn`) or, when `truncated`, '<hidden> older commits
+  not shown'. A commit row is `button.gnode[data-sha]` (`.on` and
+  `aria-current="true"` in the selection, `.wt` for the worktree; the
+  worktree row's parent is `base` when HEAD is the merge-base) holding an
+  absolutely placed `svg.glane` (`viewBox 0 0 W 1`, `preserveAspectRatio
+  none`, non-scaling strokes; a diagonal is a cubic with its control
+  points at the row's vertical middle; stubs dashed), an HTML
+  `.gdot.gs-<state>` (`.sel` when selected) at the lane's x, then
+  `<code>` short sha, `.subj`, `.grefs` (`.gref.<kind>`; in the sidebar
+  one plus '+n'), `.gstate` ('✓', 'k/n', 'changed', '?', '' for empty)
+  and `.gdate` (hidden in the sidebar); the title holds the sha, author,
+  date and the state in words. The base and 'more' rows are divs (the
+  keys skip them). Lanes: 12px each up to 12, squeezed beyond;
+  `--glanes` on `.grows` pads every row past them. `renderCommits()`
+  (an `{inPlace}` argument is ignored): the loading, gone, error (Retry)
+  and empty ('No commits since <base>', with the worktree row when dirty)
+  states; when the rows, parents and refs are unchanged (`sig`) it only
+  updates each row's state, title and selection in place, else rebuilds
+  keeping the list's `scrollTop`; then the header, the selected row (the
+  first `.on`) scrolled into `#graph-box`'s own view (nothing else
+  scrolls), and `emit('graph')` (the commit bar and the inbox note
+  re-render). Selection: the rows `graphlayout.rangeIds(from, to)` in
+  commits mode (the commits the diff holds). `pickCommit(id, range)`: a
+  click picks one commit (or `worktree`) and makes it the anchor; a
+  shift-click (Shift-Enter: the synthetic shift-click of
+  `dispatch.menuKeys`) with an anchor picks `orderPair(anchor, id)`, or,
+  when neither contains the other, toasts '<a> and <b> are on different
+  lines of history; shift-click a commit above or below <a> on its line'
+  (key `range`) and keeps the anchor, also in a truncated graph (`git log
+  -n` keeps every shown commit's descendants, so `orderPair` is exact
+  there). The anchor counts only in commits mode and while it is
+  `S.from` or `S.to`; else it is `S.to` (else `S.from`) when that is a
+  row, and outside commits mode there is none (a shift-click picks one
+  commit). Every pick `loadDiff({push: true})`. On a focused row (a
+  keydown listener on the list, which stops the key layer) `x` runs
+  `files.markNode` and Esc blurs it and emits 'set-win' 'diff'.
+  `focusGraph()` (`<Space>cc`) focuses the `.on` (else first) row.
+  `seedCommitAnchor()` sets the anchor by that rule after a load;
+  `resetCommitAnchor()` clears it (a worktree switch). `commitLabel()`:
+  'uncommitted' (from = to = worktree), '1a2b3c4 → worktree', 'from →
+  to', one short sha. `graphUnits(id)` (a row's units; null for an
+  unknown merge; undefined when there is no such row), `graphNode(id)`
+  (the `/api/graph` node, or null), `reviewOrder()`
+  (`commitnav.commitOrder`), `nodeLabel(id)` ('1a2b3c4' or 'the
+  uncommitted changes'), `selectedIds()` (the selection in review
+  order), `readState(id)` (`review.nodeState`, or null). Moving, over the
+  review order with 'unread' = `nodeState` not done (`commitnav`):
+  `stepTarget(dir)`, `olderCommit()` / `newerCommit()` (`stepId`; toast
+  'This is the oldest commit', 'This is the newest' or 'Pick a commit
+  first (H, or Next unread)', key `step`), `nextUnreadId()` /
+  `goNextUnread()` (`nextUnread`; none: 'All commits reviewed', or 'No
+  other commit has anything to read' when the one shown is unread),
+  `goPrevUnread()` (the same over the reversed order), `landingId()`
+  (`landing`); each picks one node; with no graph they toast 'Commits are
+  still loading.', the load error, the gone notice or 'No commits since
+  <base>.'
+- `commitbar.js`: the commit bar `#commitbar` (grid area `bar` over
+  `#center`), re-rendered on 'graph'; hidden while `S.gone` or with no
+  worktree. Nav row `#cb-nav`: ◀ (`olderCommit`, disabled without
+  `stepTarget(-1)`), `.cb-pos` (`commitnav.positionText`, 'all N' outside
+  commits mode), ▶ (`newerCommit`), `.cb-mini` (a one-line subject, shown
+  only at phone width once the head left the screen: `#commitbar.head-out`
+  from an IntersectionObserver with a 96px top margin), and Next unread ▸
+  (`goNextUnread`, when `nextUnreadId()`; else '✓ all read'). Head
+  `#cb-head`: one commit: `h2.cb-subj` (the full subject, wrapping), the
+  short sha, author, `fmt.fmtTime(date)` and `.cb-state.gs-<state>`
+  (read, 'k/n read', 'unread · N changes', 'changed since viewed'), then
+  the body (`details.cb-body`, open when at most `BODY_OPEN_MAX` = 6
+  lines or as toggled for that sha this page); the worktree node
+  'Uncommitted changes'; a range 'N commits · a..b' over an `ol.cb-list`
+  of sha, subject and state per commit; Worktree / HEAD 'Whole branch:
+  <base> → the worktree | HEAD' and the commit count. `pageTitle()`:
+  'vr · <subject or N commits> · <worktree>' (set on every render;
+  `data.setTitle` uses it). A ResizeObserver keeps `--h-cbnav` (the nav
+  row's height at phone width, else 0) on `<html>`.
 - `files.js`: the diff pane: folders, files, `FileDiff` rendering (a file
   whose render or Load diff failed is `f.broken`, rebuilt by the next
   refresh; a failed `loadDiffFiles` redraws the file under an `.fbanner`; a
   file with no body is `f.empty`, its header note in `f.emptyNote`), viewed,
-  folds (`aria-expanded` on each toggle), sort, `loadLarge(f)` (a large
+  folds (`aria-expanded` on each toggle), a stable path order
+  (`orderFiles`: by folder, then path, once per build; marks never
+  reorder), `loadLarge(f)` (a large
   file's diff on request, one at a time; the key layer's fold keys use it
   too). `buildFiles` emits 'files-will-build' before it rebuilds and
   'files' after; with `keepScroll` it keeps the first file on screen at
   its offset (exactly when that file was kept, its header when rebuilt;
-  the old scrollTop when it left), not the raw scrollTop. A file not
-  viewed at its hash but viewed at another (`viewedAtKey`) is
-  `f.changedSinceViewed`: shown, with a 'Changed since viewed' badge
-  until marked again. `applySort` gives focus back to a control it moved
-  (a Viewed checkbox toggled from the keyboard). A symlink side of a patch
+  the old scrollTop when it left), not the raw scrollTop. Viewed: `f.state`
+  is `review.fileState(meta.review, path, S.seen)`, and `f.viewed`,
+  `f.changedSinceViewed` ('Changed since viewed' badge) and `f.partly`
+  ('Partly viewed' outlined badge, titled 'Viewed in k of the n changes
+  to it here…'; the checkbox `indeterminate`) are read off it; `none`
+  disables the checkbox ("vr could not identify this change, so it can't
+  be marked"). `syncFile(f, {local})` re-derives (head re-rendered on a
+  change; a file newly viewed folds; `local`: a toggle here, folded iff
+  viewed); `syncReview()` re-derives every file, the folder heads, the
+  filter and on a change the tree; the graph in place (also on
+  'seen-reverted'). `setViewed(f, v, quiet)` is synchronous:
+  `markFiles([f], v, {quiet, own: true})` writes the union of
+  `review.keysOf` over the files (`marks.writeKeys`), re-derives them,
+  updates the graph in place, unless quiet scrolls a marked header into
+  view, and applies the filter at once (a marked file leaves the inbox
+  now). `own` (`setViewed`, `folderViewed`): clears `f.revealed` and
+  pushes `{v, keys, was, paths}` on the undo stack (`undo.createUndo`;
+  merged into the top group while the 'viewed' toast of that group is up,
+  `toast.toastShown`), toasting `undo.groupText` of the group with 'Undo
+  (u)' (key `viewed`, 5 s; the button undoes the group: `popGroup`).
+  `undoViewed()` (`u`) pops one entry ('Nothing to undo' when empty);
+  an undo writes `revertKeys` back to `!e.v` per entry (newest first),
+  `syncReview`s, unfolds a file whose mark it undid, toasts
+  `undo.undoneText` and emits 'viewed-undone' with the first file it
+  named that shows (keys/index.js puts the cursor there). `clearUndo()`
+  (data.resetView). `folderViewed(d)` is one `markFiles` (mark the
+  unviewed, or unmark all). `markNode(id)`: a graph row's units
+  (`review.keysOfUnits`; via keys on unmark), marked unless the node is
+  read, then unmarked, with view `{mode: 'commits', from: id, to: id}`,
+  on the undo stack too (`label`: `graph.nodeLabel`); an unknown merge or
+  one without units toasts. `markImplied()`: the
+  `uncovered` pieces of files viewed by `ownWins`, plus the `adopt`
+  pieces and covers (`review.adoptKeys`), one quiet write with
+  `implied: true` (idempotent). `adoptUnits()`: the same for the graph's
+  `adopt` commit units, after each graph load. `migrateLegacy()`: files with an old
+  `vr:viewed:<path>:<hash>` mark lose it there and, unless viewed or
+  `none`, are marked in one quiet write. A symlink side of a patch
   drops its 'No newline at end of file' (`quietLinkEof`). `expandGaps(f,
   [[index, dir, count?]])` calls the instance's `expandHunk`. `remapDraft` moves the draft to a rebuilt file:
   `ranges.followLines` finds its lines' text nearest their old place
@@ -740,6 +1153,46 @@ bus (`on`/`emit`).
   selection to them. `scrollToFile` relies on the scroll padding (the
   diff pane's, or the page's in the stacked layout) to land below the
   sticky folder header.
+  Folds: a folder `d` has `d.collapsed` (its diff group) and `d.treeShut`
+  (its tree row), both from `state.isFolded` in `buildFolders` (after
+  `state.migrateLegacyFolds`). `toggleFolder(d, c, {render = true})` is
+  every single-folder fold and the diff's `zM`/`zR`: it sets and stores
+  both (render: false leaves `renderTree` to the caller). `foldTree(close)`
+  (the tree's Collapse / Expand all, `zM`/`zR` in the files window) sets
+  and stores `d.treeShut` alone for folders with shown files, then
+  `renderTree`; when `treeFoldWhy(close)` (`viewfilter.foldWhy`) says it
+  can't, it toasts that (key `tree-fold`) and returns it. `revealFile(f)`
+  opens both folds. `shownFiles(d)`: the files the view filter shows;
+  folder headers count their threads (`updateFolderCounts`).
+  View filter (DESIGN §3.3, The inbox): `f.inbox`
+  (`viewfilter.inInbox` of its state and its open threads, shown and
+  ghost), `f.filtered` (its section `hidden`), `f.revealed` (shown for a
+  thread or a jump: `revealFile`); a folder group is `hidden` when every
+  file is filtered (set when `buildFolders` makes it and re-checked on
+  every `applyViewFilter` call, flips or not); `S.hiddenCount`,
+  `S.inboxClear`. `applyViewFilter({anchor = true})` is the only place a
+  section is hidden or shown: it recomputes `f.inbox`, sets
+  `S.inboxClear` (`viewfilter.inboxClear`; turning clear folds every
+  file once), hides each file `viewfilter.wantsHidden(S.viewFilter, f,
+  clear)` says to unless a comment draft is on it (by path), at once;
+  before the DOM changes `hooks.fallback(hides)` moves the key cursors,
+  then `keepAnchor(stays, fn)` keeps `hooks.anchor(stays)` (or the first
+  staying section reaching into the view) at its screen offset; renders
+  the inbox note; emits 'filtered' and re-renders the tree when anything
+  changed (returned). Callers: `markFiles`, `markNode` (via
+  `syncReview`), `syncReview`, `revealFile`, `setViewFilter`, `buildFiles`
+  (`anchor: false`, before `restoreScroll`) and `panel.setThreads` (after
+  `placeThreads`: an open thread keeps a file in the inbox).
+  `setFilterHooks({fallback, anchor})` (once, keys/index.js).
+  `setViewFilter(v)` (clears `revealed`, stores `vr:fileFilter`, emits
+  'view-filter'). `buildFiles` carries `revealed` by path while the view
+  (`wt`, mode, from, to: `S.filterView`) is unchanged, clears it (and
+  `S.inboxClear`) otherwise; `scrollAnchor` / `restoreScroll` skip
+  filtered files. `renderViewNote()` (also on 'graph'): `#inbox-note`
+  (`role=status`), shown while `S.inboxClear`: '✓', `clearNote(N)`, and
+  Next unread commit ▸ (`graph.goNextUnread`, when `graph.nextUnreadId()`)
+  or 'All commits reviewed'. A revealed file outside the inbox shows an
+  'outside inbox' badge on its header (`renderRevealed`).
 - `ranges.js`: line tints (`--range-*` for threads, `--sel-*` for the
   draft) and `T-NNN` tags (a pill in the gutter cell of the first line,
   `::after`; threads starting on the same line share one tag, 'T-038 +1',
@@ -778,16 +1231,29 @@ bus (`on`/`emit`).
   the name changed too; `.tfrom`, cut at its start) with the match marked,
   and its tooltip reads 'old → new'. Under a filter a folder row's thread
   badge sums only its matching files (`files.folderCounts(d, files)`).
-  `foldFromTree(d,
-  collapsed?)` is a folder row's fold (click, Enter, h, l): false, folding
-  nothing, while the filter is set. Rows are `tabindex=-1`;
+  A file row that is changed since viewed has `.is-changed` and a `•`
+  (`.tmark`), one partly viewed `.is-partly` and a `◐` (`.tmark.partly`,
+  titled 'Partly viewed (k of n changes)'). `foldFromTree(d,
+  collapsed?)` is a folder row's fold (click, Enter, h, l), toggling from
+  `d.treeShut` and folding both: false, folding
+  nothing, while the filter is set. A row shows a file the text filter
+  matches and the view filter lets through (`!f.filtered`); a folder row
+  shows when any of its files does and reads shut from `d.treeShut`; a
+  revealed file's row has `.is-revealed`. `#tree-total`:
+  `viewfilter.totalText` over both filters, +/− over the shown files.
+  `#tree-note` (`role=status`, written only when its text changes):
+  `hiddenNote` · Show all, or `clearNote` while `S.inboxClear`. With
+  nothing shown under the text filter: 'No files match “q”' plus '(N
+  viewed, hidden by Inbox · Show all)'. Rows keep the path order. `#tree-fold` / `#tree-unfold`:
+  `aria-disabled` and `data-why` from `files.treeFoldWhy`, refreshed on
+  every render (app.js wires the clicks to `files.foldTree`, which toasts
+  the reason). Rows are `tabindex=-1`;
   `keys/lists.paintTree` makes the cursor row the one Tab stop.
 - `panel.js`: the threads panel and its card registry; the cursor row
   (else the first) is the list's one Tab stop, and focus on a row follows
   the cursor (a rebuilt row keeps focus); rows are reconciled
   by thread id (rebuilt only when what they show changed; a row's first
-  badge is 'Claude queued' / 'Claude running' while a job is on it, its
-  second the pin state); the open thread is
+  badge is the turn or resolution, its second the pin state); the open thread is
   one `.thread.open` block: its row, then its card; `openThread`,
   `setFilter(k, {persist})` (stored under `filterKey(S.wt)`), the cursor
   by id (`S.cursorId`). The filter buttons and the unpinned box are
@@ -796,8 +1262,10 @@ bus (`on`/`emit`).
   threads window). `#panel-note` (above the unpinned box) carries the
   repo-state warning (`.pnote.warn`: `whyPinsHeld`,
   and for a merge that its files show as branch changes) or the
-  diff-failed line; while `whyPinsHeld`, Update, Clear N lost and Verify
-  N changed are disabled with it as their tooltip. The empty list text,
+  diff-failed line; while `whyPinsHeld`, Repin N and Clear N lost are
+  disabled with it as their tooltip. The unpinned box (`renderAttention`)
+  carries **Repin N** (`model.toRepin`, `actions.REPIN`) and **Clear N
+  lost**; the footer (`.pfoot`) holds only `#send-open` and hides with it. The empty list text,
   with no threads on this branch but `S.otherReviews`, names the branch
   with the most ('feature/rate-limits has 36: check it out to continue
   that review'). A row's `aria-label` is its line 1; its comment lines
@@ -821,7 +1289,7 @@ bus (`on`/`emit`).
   and focus kept).
 - `card.js`: the thread card (`Card`): the body of an open thread under its
   row (no head of its own); built once and updated in place, including the
-  button row and the live-job area. `update(th)` rebuilds the excerpt, pin
+  button row. `update(th)` rebuilds the excerpt, pin
   box and conversation only when the thread's JSON changed, so an
   unchanged card keeps its selection, focus and open menu. The 'now'
   excerpt (`nowParts`) fetches the whole file at the anchor's target
@@ -838,33 +1306,29 @@ bus (`on`/`emit`).
   thread whose lines were removed shows the nearest current code under
   'now' (`nearParts`); a 404 says the file is not in this view. An empty
   `repin` event (pin.repin on a rewritten commit) is not shown. One request at a time (`run`, `busy`):
-  `act`, `resolve`, `ask` and `sendReply` (through `act`) return true /
+  `act`, `resolve` and `sendReply` (through `act`) return true /
   false / null (ignored while another is in flight); `setBusy` sets the
   flag and the box's read-only state, and `updateBtns` is the one writer
   of the buttons' disabled state; a card's error clears when
   the thread's status changes; a reply in flight sets `.posting`
   ('Posting…', dimmed box) and the box empties once the comment shows in
-  an `update`. A card error carries the ApiError's `job`, and `renderLive`
-  drops it once that job is no longer active; 'Fix anyway' shows only for
-  an error with `force`. The code label's badge is the pin
+  an `update`. The code label's badge is the pin
   word when the thread is not pinned (none for an open one: its pin box
-  speaks; a resolved orphan reads its anchor state), else the anchor state. The Ask
-  and Resolve menus hide on a resolved thread; the Ask menu is disabled
-  while a run is queued or running on the thread. Every other button
-  (its items, Resolve, Reply, Send, the pin box's Resolve as fixed,
-  Repin, Ask Claude, Clear, and Repin to selection's aria-disabled) is
+  speaks; a resolved orphan reads its anchor state), else the anchor state. The
+  Resolve menu hides on a resolved thread. Every button
+  (Resolve, Reply, Send, the pin box's Resolve as fixed, Repin, Clear,
+  and Repin to selection's aria-disabled) is
   disabled by its action's `model.whyNot` (the server's `th.can`), the
-  reason as its tooltip; Send shows only where it applies or a run
-  holds it up. The 'now' files are cached per target and path for every
-  card until the next diff. A stopped or failed run keeps its streamed text, muted; denials
-  are listed and their chips are red; the cost reads `est. $0.23`
-  (`model.jobCost`, `COST_NOTE` as its tooltip; the job bar shows none:
-  it arrives with the job's end). On a resolved thread the live area
-  shows while its job is on, or when that job ended no earlier than the
-  resolution (`isExpanded`: state only, so an open page and a reload
-  agree); a done Fix lists `edited`, with a
-  Show since Claude button only when its job's `since` is the current
-  snapshot (`cardCtx.since()`).
+  reason as its tooltip's line (`setTip`); Send shows only where it
+  applies. Each names its key binding (`data-action`: Reply `draft.send`,
+  Send `thread.send`, Reopen `thread.reopen`, the pin box's
+  `thread.resolveFixed`, `thread.repin`, `thread.repinSelection`,
+  `thread.discard`, the Resolve items `thread.resolve*`, As written / Now
+  `thread.writtenNow`). The pin box's
+  Repin to selection sits just before Clear. The 'now' files are cached
+  per target and path for every card until the next diff. Event chips
+  (`EV`) keep labels for the legacy `ask-answer`, `ask-fix` and `late`
+  events, and a legacy `run` id shows as a mono badge.
 - `layout.js`: pane show/hide (`paneShown`, `clickPane`; `togglePane(w)`,
   Space e / Space t, leaves the keyboard window alone on show and moves it
   to the diff only when the pane it was in hides), maximize (pane
@@ -887,7 +1351,12 @@ bus (`on`/`emit`).
   only cancels it, and the Shift-Esc capture listener in `index.js` drops
   it too), `nativeKey`: Space / Enter left to a focused button, summary, select or
   checkbox, Enter to a link or input, never on the `CURSOR_ROWS` (tree and
-  thread-list rows), `MAPS`, `menuKeys` (inside a `.menu-list`); while the help
+  thread-list rows), `MAPS`, `ACTIONS` / `action(id)` (the bindings
+  with an `opt.id`, by id: `{id, sec, desc, tip, keys, modes, win,
+  essential}`; one id over several bindings takes their keys together and
+  the first's tip), `essentials()` (by `opt.essential`), `spoken(seq)`
+  (a sequence in words for screen readers), `menuKeys` (inside a `.menu-list` or the
+  commit graph's `.glist`); while the help
   shows every key goes to `hud.helpKey`), `cursor.js` (the diff rows,
   cached until a bus event changes them; a context row carries its old line
   as `oline` (`ranges.fileLineRows` / `sideLine`); the diff cursor, motions, folds (a large file's fold keys load it), viewed,
@@ -897,7 +1366,17 @@ bus (`on`/`emit`).
   `{` / `}` move by block (`run`); `expandAtCursor(all)` (`ze` / `zE`:
   `files.expandGaps` on the gaps next to the cursor's block, or all of a
   file's); `noRows()` / `diffTarget()` word an empty diff window for the
-  status line and the verbs (`treeTarget`'s twin);
+  status line and the verbs (`treeTarget`'s twin); `diffRows` skips filtered files and
+  folders whose files are all filtered, `fileInView` too; `foldAll` (diff
+  `zM`/`zR`) leaves filtered files alone; `filterFallback(hides)` (before
+  files hide: the diff cursor to `fallbackIndex` over the old rows, then
+  `lists.treeFallback`) and `filterAnchor(stays)` (the cursor row's
+  element when on screen and staying); `viewedAtCursor` (`x`): in the
+  diff, marking moves the cursor to the next unviewed file after it
+  (else the next file; with none after, the file before when its own row
+  hid), unmarking stays; in the files window the tree cursor goes to the
+  next unviewed file row after the old place (rows the filter hid are
+  gone);
   `noLines(f, what)` words a bodyless file for `{n}G` and the fold keys; `paint` moves the tree cursor only
   outside the files window), `lists.js` (tree and thread-list cursors (the
   tree's cursor row is its roving Tab stop; following the diff scrolls the
@@ -908,16 +1387,40 @@ bus (`on`/`emit`).
   `model.whyNoCode`), tree verbs (`treeTarget`: the cursor's item, or a
   toast from `noFiles` when the tree shows no rows; `treeKeyNow` feeds
   the status line; `treeIndex` falls back from a hidden file to its
-  folder), `enter` (a large file's header loads it before the thread it
+  folder; `treeFallback(hides)`), `enter` (a large file's header loads it before the thread it
   stands for), `focusThreadRow`
-  (a focused row is the list cursor), `setWin` / `enterWin` (blurs a
+  (a focused row is the list cursor), `compare(mode)` (`<Space>c{w,h}`
+  press the mode's button, toasting a disabled one's reason (`tooltip.tipText`); `commits`
+  is `graph.focusGraph`), `setWin` / `enterWin` (blurs a
   control focused in another window's zone, never a text box)), `hud.js` (which-key, the `?`
-  help as a `role=dialog` with focus moved in and back and a close button,
-  `helpKey` (its hint text sits beside `HELP_SCROLL`), `winNote`, the
-  status line (the thread part reads "Claude running/queued" while a run
-  is on it, hinting only what applies) and its `? keys` button), `bindings.js` (every binding; a
+  help as a `role=dialog` with focus moved in and back and a close button:
+  the essentials card (`dispatch.essentials()`, each its `tip` and up to two
+  keys), then `details.kh-all` (All keys, folded; open state and search
+  kept for the session) with a search (`.kh-search`: matches keys, their
+  `<…>` names, descriptions and section; Esc clears it, then closes the
+  help) over every binding by section; Tab cycles the box, close, summary
+  and search (a `keydown` listener on the box, since dispatch leaves a
+  text box's keys alone),
+  `helpKey` (its hint text sits beside `HELP_SCROLL`; `/` opens All keys
+  and focuses the search; Enter / Space on the summary fold it), `winNote`, the
+  status line (the thread part reads whose turn it is, hinting only what
+  applies) and its `? keys` button), `bindings.js` (every binding; a
+  binding a control shares has `opt.id` (dotted: `commit.older`,
+  `viewed.toggle`) and a short `opt.tip`; the essentials are `J`, `K`,
+  `]u`, `]f`, `za`, `x`, `u`, `zv`, `c`, `r`, `n`, `?`; display-only
+  bindings list the commit graph's keys (`graph.pick` Enter,
+  `graph.range` Shift-Enter, `graph.read` x) and the text box's
+  (`draft.send` Ctrl-Enter, Esc) for the help and the tooltips; a
   binding may be registered per window with its own description, e.g.
-  `{n}G`). Imports the feature modules directly.
+  `{n}G`; `zM`/`zR` are `foldTree` in the files window and `foldAll` in
+  the diff and threads windows; `zv` toggles Inbox / All, toasting what
+  it hides, key `view-filter`; `u` is `files.undoViewed`, reopen is `so`;
+  Commits: `J` / `<Space>cp` older, `K` / `<Space>cn` newer, `]u` /
+  `<Space>cu` next unread, `[u` previous unread, any window). `index.js`
+  registers `files.setFilterHooks` (fallback, anchor) and, on
+  'viewed-undone', puts the files window's cursor (in the files window)
+  or the diff cursor on the file put back.
+  Imports the feature modules directly.
 - `md.js`: safe Markdown (fences with info strings, de-indented and
   nestable in list items; ATX headings as h4-h6 `.md-h`; thematic breaks;
   code spans; backslash escapes of ASCII punctuation; bold, emphasis,
@@ -961,7 +1464,6 @@ bus (`on`/`emit`).
   `.fhead`, `.rhead`, `#center::before`, the busy pill): 0, or the sticky
   `#top` under 900px. `#right` is the `threads` container: `.filters`
   with all six buttons shown becomes a 3-column grid under 460px.
-  `.jobbar` is a grid (spinner, a text track that may shrink to 0, Stop);
   `.conn` never shrinks above 640px. `.mini-label > .mini-what` is the
   part that gives way (ellipsis; `card.codeLabel` sets its title). The
   help's `.kh-top` holds `.kh-intro` (title and hint, wrapping) and the
@@ -983,32 +1485,40 @@ bus (`on`/`emit`).
   `loadDiffFiles(fd)` (reads `/api/file` at the diff's
   `base`/`target`; on failure the instance is cleaned up, so the library
   drops the result, and the file is drawn afresh). Range side `additions` = new, `deletions` = old.
-- Server fields the UI relies on: diff `{mode, base, target, since, patch,
-  files[].{path, oldPath, status, additions, deletions, binary, large, hash, newLines}}`;
+- Server fields the UI relies on: diff `{mode, base, target, patch,
+  from, to, viewedRev, files[].{path, oldPath, status, additions, deletions, binary, large, hash, newLines, pid,
+  review: {pid, unit, seen, n, rb, pieces: null | [{unit, path, pid, seen, n, rb, via: null | {path, pid, n}}]}}}`;
+  `/api/viewed` `{rev, files[].{path, pid, review}}`; POST `/api/viewed`
+  `{n0, rev, n}`; graph `{base, baseFound, head, truncated, hidden, rev,
+  worktree: null | {units}, nodes[].{sha, parents, subject, author, date,
+  refs[].{name, kind: head|current|branch|tag|remote}, subject, body, author, date, units: null | [{path, pid, seen, n, rb, via}]}}`;
   thread `anchor.{state, path, lines, target}`, `src`, `dirty`, `changedSinceComment`,
-  `suggestCommit`, `waitingOn`, `sent`, `intent`, `lastAuthor`, `resolution.by`; job events
-  `{type:"job", job_id, thread_id, state, job?, text_delta?, tool?: {name, summary, id, denied}}`
-  and job dicts `{id, thread_id, mode, state, started, cost, turns, denials,
-  tools, text, error, action, edited, late}`; `{type:"since", tree}`; `{type:"changed", what}`.
+  `suggestCommit`, `waitingOn`, `sent`, `intent`, `lastAuthor`, `resolution.by`; `{type:"changed", what}` (`what: "viewed"` with
+  `{rev, from, keys: [[path, pid, op]] | null, client?}`, no `wt`;
+  `"refs"`); `hello.viewedRev`.
 - Creating a thread posts `rev = diff.target`, `base = diff.base`; reads
   re-list `/api/threads?target=&base=` with the diff's own shas.
-- localStorage (try/catch, per viewer): `vr:viewed:<path>:<hash>`,
-  `vr:diffStyle`, `vr:filter`, `vr:hide-left`, `vr:hide-right` (pane toggles,
-  keys Space e / Space t), `vr:sort`, `vr:fold:<dir>`, `vr:w-left`,
+- localStorage (try/catch, per viewer): `vr:diffStyle`, `vr:filter`, `vr:hide-left`, `vr:hide-right` (pane toggles,
+  keys Space e / Space t), `vr:fileFilter` (`inbox` | `all`; an older
+  vr's `vr:sort` and `vr:viewFilter` are removed at start), `vr:graph-h`
+  (the commits section's height cap, px), `vr:folds:<wt>` (`{diff, tree}` shut folders per
+  worktree; an older vr's `vr:fold:<dir>` keys migrate once), `vr:w-left`,
   `vr:w-right`. The diff style comes from the store only, never the URL; phone
-  widths render unified without changing it.
+  widths render unified without changing it. Legacy (viewed marks are
+  server-side now): `vr:viewed:<path>:<hash>` is migrated the first time
+  its file shows, then removed (`files.migrateLegacy`); `vr:viewed-at:*`
+  is removed at start.
   Key bindings: `vr-ui/keys/bindings.js` (`?` in the UI).
 - Composer and reply box: Ctrl/Cmd+Enter submits; plain Enter is a newline.
   Thread updates keep focus/selection in a card's textarea.
 - Bus events: `files`, `tree`, `threads`, `file-rendered`, `repaint`,
-  `mouse-line`, `file-cursor`, `set-win`, `max-toggled`, `open-thread` (tid,
+  `mouse-line`, `file-cursor`, `set-win`, `max-toggled`, `seen-reverted`
+  (a viewed write failed and its keys went back: `files.syncReview`), `open-thread` (tid,
   or null on close; emitted after the diff scroll starts), `fold` (f: a file
   folded or unfolded), `reset` (worktree switch), `narrow` (the 900px
   breakpoint or the diff pane's `SPLIT_MIN` was crossed; files re-render to
   `effectiveStyle()`).
-- "Ask Claude to verify" posts `mode: verify`; "Verify N changed with Claude" (Space a)
-  posts it for each thread `changedToVerify` selects: open, pin state
-  `outdated`, someone's turn (`waitingOn` not `none`), Claude not the last
-  author, and no job queued/running. The UI does not read
-  `changedSinceComment`. URL: `?wt=&mode=&from=&to=` (history entries per picked view; `popstate`
+- **Repin N** (Space u, `actions.REPIN`) posts `/api/threads/repin-auto`
+  once for the worktree; N is `model.toRepin`'s count. Nothing in the UI
+  starts a Claude run. The UI does not read `changedSinceComment`. URL: `?wt=&base=&mode=&from=&to=` (`base` the diff base, absent for the default; `from`/`to` full shas or `worktree`; history entries per picked view; `popstate`
   re-reads it).

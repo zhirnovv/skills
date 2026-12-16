@@ -1,8 +1,7 @@
 // Thin fetch wrapper. Every non-GET request carries the X-VR CSRF header.
 // Failures are ApiError(status, message, data): status 0 when the server
 // could not be reached, message always one plain line, data the error
-// body's other fields (server.ApiError: `job` for a refusal that holds
-// while a run is on, `force` for one the request can override).
+// body's other fields (server.ApiError's data).
 //
 // A request body over the server's limit (server.MAX_BODY) is refused here,
 // before it is sent, as the server would: ApiError 413.
@@ -23,9 +22,16 @@ export class ApiError extends Error {
   }
 }
 
+// Parameters every request carries (data.js: the view's baseRef); a
+// request's own params win.
+let common = () => ({});
+export function setCommonParams(fn) {
+  common = fn;
+}
+
 function qs(params) {
   const u = new URLSearchParams();
-  for (const [k, v] of Object.entries(params || {})) {
+  for (const [k, v] of Object.entries({ ...common(), ...params })) {
     if (v != null && v !== '') u.set(k, v);
   }
   const s = u.toString();

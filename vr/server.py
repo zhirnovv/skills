@@ -4,33 +4,27 @@ No auth (decision D2). The one CSRF guard: every non-GET /api request must
 carry `X-VR: 1`; a cross-site page cannot send that header without a CORS
 preflight, and this server never sends any CORS allow header.
 
-Public: serve(host, port), make_server(...), JobHub. Routes: see CONTRACT.md.
+Public: serve(host, port), make_server(...), Hub. Routes: see CONTRACT.md.
 """
 import hashlib
-import importlib
 import json
 import mimetypes
 import os
 import queue
 import re
-import sys
 import threading
 import time
 import traceback
-from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from vr import anchor, gitx, pin, store
+from vr import anchor, gitx, pin, store, viewed
 
 DEFAULT_PORT = 4800
 LARGE_PATCH = 400 * 1024
 MAX_BODY = 1024 * 1024
-LOCKFILES = {
-    "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "npm-shrinkwrap.json",
-    "go.sum", "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock",
-    "composer.lock", "Gemfile.lock", "bun.lockb", "flake.lock",
-}
+LOCKFILES = gitx.LOCKFILES  # moved to gitx; kept for old callers
+MAX_VIEWED_KEYS = 5000
 # name-status letters between two trees; "unmerged" is set from the index
 # instead (_mark_unmerged): a tree has no conflict stages. Copies are not
 # detected (-M only): a copied file is "added", reviewed in full.
@@ -47,9 +41,7 @@ UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 
 class ApiError(Exception):
-    """An error reply: {"error": msg} plus any `data` fields (e.g. `job`
-    for a refusal that lasts while a run is on, `force` for one the
-    request can override)."""
+    """An error reply: {"error": msg} plus any `data` fields."""
 
     def __init__(self, code, msg, data=None):
         super().__init__(msg)
@@ -62,33 +54,22 @@ def _norm(wt):
     return os.path.realpath(wt) if wt else wt
 
 
-# --- job hub ------------------------------------------------------------------
+# --- event hub ----------------------------------------------------------------
 
-class JobHub:
-    """Fan-out of events to SSE subscribers, plus job and "since Claude" state.
+class Hub:
+    """Fan-out of events to SSE subscribers.
 
     publish(ev): ev is a JSON-able dict. If it carries `wt`, only streams for
-    that worktree get it; otherwise every stream does. If it carries
-    `job: {id, ...}`, that dict becomes the hub's latest view of the job
-    (listed by jobs()).
+    that worktree get it; otherwise every stream does.
     """
 
-    def __init__(self, keep_jobs=50):
+    def __init__(self):
         self._lock = threading.Lock()
         self._subs = set()
-        self._since = {}
-        self._jobs = OrderedDict()
-        self._keep = keep_jobs
 
     def publish(self, ev):
         ev = dict(ev)
-        job = ev.get("job")
         with self._lock:
-            if isinstance(job, dict) and job.get("id") is not None:
-                self._jobs[job["id"]] = dict(job)
-                self._jobs.move_to_end(job["id"])
-                while len(self._jobs) > self._keep:
-                    self._jobs.popitem(last=False)
             subs = list(self._subs)
         for q in subs:
             try:
@@ -107,32 +88,23 @@ class JobHub:
         with self._lock:
             self._subs.discard(q)
 
-    def set_since(self, wt, tree):
-        """Record the pre-Fix snapshot tree for wt (drives mode=since)."""
-        with self._lock:
-            self._since[_norm(wt)] = tree
-        self.publish({"type": "since", "wt": wt, "tree": tree})
-
-    def get_since(self, wt):
-        with self._lock:
-            return self._since.get(_norm(wt))
-
-    def jobs(self):
-        """Latest known job dicts, oldest first."""
-        with self._lock:
-            return [dict(j) for j in self._jobs.values()]
-
 
 # --- application state ----------------------------------------------------------
 
 class App:
     def __init__(self, repo=None, ui_dir=None, poll=2.0, hub=None, home=None):
-        self.repo = repo or os.environ.get("VR_REPO") or os.path.expanduser("~/zen")
+        repo = repo or os.environ.get("VR_REPO")
+        if not repo:
+            try:
+                repo = gitx.main_worktree(os.getcwd())
+            except gitx.GitError:
+                raise ValueError("vr: no repo to serve: set VR_REPO, or start it inside a git worktree") from None
+        self.repo = repo
         # The worktree `vr open` started the server for: the default view.
         self.home = _norm(home or os.environ.get("VR_HOME")) or None
         self.ui_dir = os.path.realpath(ui_dir or UI_DIR)
         self.poll = poll
-        self.hub = hub or JobHub()
+        self.hub = hub or Hub()
         self._wts = None
         self._wts_at = 0.0
         self._wts_lock = threading.Lock()
@@ -170,19 +142,11 @@ class App:
                     return w["path"]
         raise ApiError(400, f"not a worktree of {self.repo}: {wt}")
 
-    def runner(self):
-        try:
-            return importlib.import_module("vr.runner")
-        except ModuleNotFoundError as e:
-            if e.name in ("vr.runner",):
-                return None
-            raise
-
 
 # --- diff ---------------------------------------------------------------------
 
 def _numstat(wt, a, b, paths=None):
-    args = ["diff", "--numstat", "-z", "-M", a, b]
+    args = [*gitx.PID_CFG, "diff", "--numstat", "-z", "-M", "--no-relative", "--no-textconv", a, b]
     if paths:
         args += ["--", *paths]
     toks = gitx.run(wt, args).split("\0")
@@ -199,28 +163,12 @@ def _numstat(wt, a, b, paths=None):
     return res
 
 
-def _split_patch(text):
-    """Split a multi-file patch into per-file chunks (in order), one per
-    changed file. A type change (file <-> symlink) is printed as two
-    sections, a deletion and an addition, under the same `diff --git`
-    header line; they stay together as one chunk."""
-    chunks, cur = [], []
-    for line in text.splitlines(keepends=True):
-        if line.startswith("diff --git ") and cur and line != cur[0]:
-            chunks.append("".join(cur))
-            cur = []
-        cur.append(line)
-    if cur:
-        chunks.append("".join(cur))
-    return chunks
-
-
-def _is_lockfile(path):
-    return os.path.basename(path) in LOCKFILES
+_split_patch = gitx.split_patch  # moved to gitx; kept for old callers
+_is_lockfile = gitx.is_lockfile
 
 
 def _empty_tree(wt):
-    return gitx.run(wt, ["hash-object", "-t", "tree", "/dev/null"]).strip()
+    return gitx.empty_tree(wt)
 
 
 def _commit_parent(wt, sha):
@@ -257,27 +205,52 @@ def _branch_commit(wt, rev, what, mb, head, also=None):
 
 
 def commit_range(wt, frm=None, to=None, mb=False):
-    """(from, to) full shas of a commits-mode selection, oldest first.
+    """(from, to) of a commits-mode selection, oldest first: full shas, or
+    "worktree" (the uncommitted changes, always the newer end).
 
-    Both must be commits of the branch (merge-base..HEAD); to defaults to
-    from (or HEAD), from to to; given newest first, the two are swapped.
-    Anything else is a 400 (see _branch_commit). mb: the merge-base, when
-    the caller has it."""
+    Commits must be on the branch (merge-base..HEAD); to defaults to from
+    (or HEAD), from to to; given newest first, the two are swapped; two
+    commits where neither contains the other are refused. Anything else is
+    a 400 (see _branch_commit). mb: the merge-base, when the caller has it."""
+    W = gitx.WORKTREE
     mb = gitx.merge_base(wt) if mb is False else mb
     head = gitx.head(wt)
-    frm_sha = _branch_commit(wt, frm, "from", mb, head) if frm else None
-    if to:
+    frm_sha = W if frm == W else (_branch_commit(wt, frm, "from", mb, head) if frm else None)
+    if to == W:
+        to_sha = W
+    elif to:
         to_sha = _branch_commit(wt, to, "to", mb, head)
     elif frm_sha:
         to_sha = frm_sha
     else:
         to_sha = head
         if not to_sha or not gitx.on_branch(wt, to_sha, mb, head):
-            raise ApiError(400, f"no commits on {_branch_name(wt)} since {gitx.base_ref()}")
+            raise ApiError(400, f"no commits on {_branch_name(wt)} since {gitx.base_ref(wt)}")
     frm_sha = frm_sha or to_sha
-    if frm_sha != to_sha and gitx.is_ancestor(wt, to_sha, frm_sha):
-        frm_sha, to_sha = to_sha, frm_sha  # given newest first: diff oldest..newest
+    if frm_sha == W and to_sha != W:
+        frm_sha, to_sha = to_sha, frm_sha  # the worktree is always the newer end
+    elif frm_sha != to_sha and to_sha != W:
+        if gitx.is_ancestor(wt, to_sha, frm_sha):
+            frm_sha, to_sha = to_sha, frm_sha  # given newest first: diff oldest..newest
+        elif not gitx.is_ancestor(wt, frm_sha, to_sha):
+            raise ApiError(400, f"commits {gitx.short(frm_sha)} and {gitx.short(to_sha)} are not "
+                                "on one line of history (neither contains the other)")
     return frm_sha, to_sha
+
+
+def commits_view(wt, frm=None, to=None, mb=False):
+    """(from, to, base, target) of a commits-mode selection: commit_range's
+    ends; base is from's first parent (the empty tree for a root), HEAD
+    (the empty tree with no commits) when from is the worktree; target is
+    to, or the snapshot tree when to is the worktree."""
+    W = gitx.WORKTREE
+    frm, to = commit_range(wt, frm, to, mb)
+    if frm == W:
+        base = gitx.head(wt) or gitx.empty_tree(wt)
+    else:
+        base = _commit_parent(wt, frm)
+    target = gitx.snapshot(wt) if to == W else to
+    return frm, to, base, target
 
 
 def diff_range(app, wt, mode, frm=None, to=None, mb=False):
@@ -292,56 +265,105 @@ def diff_range(app, wt, mode, frm=None, to=None, mb=False):
             raise ApiError(400, "no commits")
         return mb, h
     if mode == "commits":
-        frm_sha, to_sha = commit_range(wt, frm, to, mb)
-        return _commit_parent(wt, frm_sha), to_sha
-    if mode == "since":
-        tree = app.hub.get_since(wt)
-        if not tree:
-            raise ApiError(404, "no Claude fix has run in this worktree since the vr server started")
-        return tree, gitx.snapshot(wt)
+        return commits_view(wt, frm, to, mb)[2:]
     raise ApiError(400, f"bad mode {mode!r}")
 
 
+def _lock_excludes(entries):
+    """Pathspecs leaving lockfiles out of a shown patch: an entry whose new
+    path is one (and its old path, unless another entry has it). A file
+    renamed away from a lockfile name stays in, as a rename."""
+    news = {e["path"] for e in entries}
+    out = []
+    for e in entries:
+        if gitx.is_lockfile(e["path"]):
+            out.append(":(top,exclude,literal)" + e["path"])
+            if e["oldPath"] != e["path"] and e["oldPath"] not in news:
+                out.append(":(top,exclude,literal)" + e["oldPath"])
+    return out
+
+
+def _has_hunk(chunk):
+    return chunk.startswith("@@ ") or "\n@@ " in chunk
+
+
+def _diff_attrs(wt, entries):
+    """True when an attribute changes how git diffs one of entries' paths
+    here (diff unset by -diff or binary, or a driver): the shown patch is
+    then not the pinned id patch (gitx.pid_env)."""
+    paths = sorted({p for e in entries for p in (e["path"], e["oldPath"])})
+    try:
+        out = gitx.run(wt, ["check-attr", "-z", "--stdin", "diff"],
+                       input="".join(p + "\0" for p in paths).encode("utf-8", "surrogateescape"))
+    except gitx.GitError:
+        return True
+    toks = out.split("\0")
+    return any(toks[i + 2] != "unspecified" for i in range(0, len(toks) - 2, 3))
+
+
 def build_diff(wt, base, target, path=None):
-    """{base, target, patch, files} for base..target (one file when path is given)."""
-    ns = gitx.name_status(wt, base, target)
+    """{base, target, patch, files} for base..target (one file when path is
+    given). The patch uses gitx's pinned diff settings, so each file's
+    chunk also gives its id: f["pid"] (and an internal f["core"], dropped
+    by viewed.review_files). With path, no ids are computed."""
+    entries = gitx.diff_raw(wt, base, target)
     if path:
-        ns = [r for r in ns if r["path"] == path or r["old_path"] == path]
+        entries = [e for e in entries if e["path"] == path or e["oldPath"] == path]
     stats = _numstat(wt, base, target)
     files = []
-    for r in ns:
-        add, dele, binary = stats.get(r["path"], (0, 0, False))
-        files.append({"path": r["path"], "oldPath": r["old_path"] or r["path"],
-                      "status": STATUS_WORDS.get(r["status"], r["status"]),
+    for e in entries:
+        add, dele, binary = stats.get(e["path"], (0, 0, False))
+        files.append({"path": e["path"], "oldPath": e["oldPath"],
+                      "status": STATUS_WORDS.get(e["status"], e["status"]),
                       "additions": add, "deletions": dele, "binary": binary,
-                      "large": bool(not path and _is_lockfile(r["path"])),
+                      "large": bool(not path and gitx.is_lockfile(e["path"])),
                       "hash": None})
+    if not files:
+        return {"base": base, "target": target, "patch": "", "files": []}
     if path:
-        if not files:
-            return {"base": base, "target": target, "patch": "", "files": []}
         f = files[0]
-        paths = sorted({f["path"], f["oldPath"]})
+        paths = [":(top,literal)" + p for p in sorted({f["path"], f["oldPath"]})]
     else:
-        paths = ["."] + [f":(exclude,literal){f['path']}" for f in files if f["large"]]
-    patch = gitx.run(wt, ["diff", "--no-color", "--no-ext-diff", "-M", "-U3",
-                          base, target, "--", *paths]) if files else ""
-    chunks = _split_patch(patch)
-    shown = [f for f in files if not f["large"]]
-    kept = []
-    if len(chunks) == len(shown):
-        for f, ch in zip(shown, chunks):
-            # Hashed before the size check, so a large file's viewed state
-            # (keyed on the hash) still resets when it changes.
-            f["hash"] = hashlib.sha1(ch.encode("utf-8", "replace")).hexdigest()
-            if not path and len(ch.encode("utf-8", "replace")) > LARGE_PATCH:
-                f["large"] = True
-                continue
-            kept.append(ch)
-    else:  # unexpected pairing; keep the whole patch rather than guess
-        sys.stderr.write(f"vr: {len(chunks)} patch chunks for {len(shown)} files; "
-                         "per-file hashes and the size check are skipped\n")
-        kept = chunks
-    _hash_excluded(wt, base, target, [f for f in files if f["hash"] is None and f["large"]])
+        paths = [":/", *_lock_excludes(entries)]
+    # Bytes, so ids hash a non-UTF-8 change as it is (surrogateescape);
+    # the page gets the text decoded with replacement.
+    raw = gitx.run(wt, [*gitx.PID_CFG, "diff", *gitx.PID_DIFF, base, target, "--", *paths], text=False)
+    chunks = gitx.split_patch(raw.decode("utf-8", "surrogateescape"))
+    shown_text = {id(ch): ch.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+                  for ch in chunks}
+    pairs = gitx.pair_chunks(entries, chunks)
+    paired = {id(ch) for _, ch in pairs if ch is not None}
+    for f, (e, ch) in zip(files, pairs):
+        if ch is None:
+            # Left out of the patch (lockfiles): a hash of both blob shas,
+            # cheap, and it changes with the file.
+            raw_e = f":{e['oldMode']} {e['newMode']} {e['oldBlob']} {e['newBlob']} {e['status']}\t{e['path']}"
+            f["hash"] = hashlib.sha1(raw_e.encode("utf-8", "surrogateescape")).hexdigest()
+            continue
+        # Hashed before the size check, so a large file's hash still
+        # changes when it does.
+        text = shown_text[id(ch)]
+        f["hash"] = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+        if not path and len(text.encode("utf-8", "replace")) > LARGE_PATCH:
+            f["large"] = True
+    # unpaired chunks (not expected) are shown, not identified
+    shown = {id(ch) for f, (e, ch) in zip(files, pairs) if ch is not None and not f["large"]}
+    kept = [shown_text[id(ch)] for ch in chunks if id(ch) in shown or id(ch) not in paired]
+    if not path:
+        if any(ch is not None and not _has_hunk(ch) and not gitx.is_lockfile(e["path"])
+               and not gitx.is_lockfile(e["oldPath"]) for e, ch in pairs) or _diff_attrs(wt, entries):
+            # A header-only chunk (binary, new empty file...) hashes its
+            # abbreviated `index` line, and attributes (-diff, binary, a
+            # driver) change this patch: ids come from the pinned id patch
+            # (gitx.patch_ids, cached) instead.
+            by = {u["path"]: u for u in gitx.patch_ids(wt, base, target)}
+            for f in files:
+                u = by.get(f["path"]) or {}
+                f["pid"], f["core"] = u.get("pid"), u.get("core")
+        else:
+            sizes = gitx.blob_sizes(wt, [b for e in entries for b in (e["oldBlob"], e["newBlob"])])
+            for f, u in zip(files, gitx.assign_ids(wt, [pairs], sizes)[0]):
+                f["pid"], f["core"] = u["pid"], u["core"]
     # The new side's length, so the page knows when the last hunk reaches
     # the end of the file (no "more context" below it): only for text files
     # whose context can be expanded (modified, renamed; not large ones).
@@ -356,27 +378,6 @@ def build_diff(wt, base, target, path=None):
     return {"base": base, "target": target, "patch": "".join(kept), "files": files}
 
 
-def _hash_excluded(wt, base, target, files):
-    """Lockfiles left out of the patch get a hash of their `git diff --raw`
-    line, which holds both blob shas: cheap, and it changes with the file."""
-    if not files:
-        return
-    paths = sorted({p for f in files for p in (f["path"], f["oldPath"])})
-    try:
-        raw = gitx.run(wt, ["diff", "--raw", "--no-abbrev", "-M", base, target,
-                            "--", *[":(literal)" + p for p in paths]])
-    except gitx.GitError:
-        return
-    by_path = {}
-    for line in raw.splitlines():
-        if line.startswith(":") and "\t" in line:
-            by_path[line.split("\t")[-1]] = line
-    for f in files:
-        line = by_path.get(f["path"])
-        if line:
-            f["hash"] = hashlib.sha1(line.encode("utf-8", "replace")).hexdigest()
-
-
 # --- threads --------------------------------------------------------------------
 
 def _obj_type(wt, rev):
@@ -387,52 +388,27 @@ def _obj_type(wt, rev):
 
 
 # The thread actions `can` reports and the routes enforce (why_not).
-ASK_MODES = ("answer", "fix", "verify", "triage")
-ACTIONS = ("reply", "resolve", "discard", "send", "repin") + ASK_MODES
-# Actions that wait for a run on the thread: the verb in the refusal, and
-# whether a queued run counts. A reply may go in before a queued run
-# starts (the run reads it then); a run reads the thread once, so a reply
-# during it is one Claude never sees. Closing or handing off waits for any
-# run: it would answer a closed or handed-off thread.
-_WAITS = {"reply": ("reply", False), "resolve": ("resolve it", True),
-          "discard": ("clear it", True), "send": ("send it", True)}
+ACTIONS = ("reply", "resolve", "discard", "send", "repin")
 
 
-def why_not(wt, th, action, runner, held=None, p=None):
+def why_not(wt, th, action, held=None, p=None):
     """Why action (one of ACTIONS) doesn't apply to th now; '' when it does.
-    runner is the vr.runner module or None; held (pin.why_held) and p (th's
-    pin state) are computed when needed and not given."""
-    return _why(wt, th, action, runner, held, p)[0]
-
-
-def _why(wt, th, action, runner, held=None, p=None):
-    """(reason, error data) for why_not; data carries `job` when a run is the reason."""
+    held (pin.why_held) and p (th's pin state) are computed when needed and
+    not given."""
     tid = th.get("id", "thread")
-    if action in _WAITS:
-        verb, queued = _WAITS[action]
-        j = runner.running_job(wt, tid, queued=queued) if runner is not None else None
-        if j:
-            return f"Claude is {runner.doing(j)} {tid}; {verb} when the run ends", {"job": j.get("id")}
     if action == "send":
-        return store.why_not_send(th), None
+        return store.why_not_send(th)
     if action in ("resolve", "discard") and th.get("status") == "resolved":
-        return f"{tid} is already resolved", None
+        return f"{tid} is already resolved"
     if action == "discard":
-        return pin.why_not_discard(wt, th, held, p), None
+        return pin.why_not_discard(wt, th, held, p)
     if action == "repin":
         held = pin.why_held(wt) if held is None else held
-        return (f"{tid} not repinned: {held}" if held else ""), None
-    if action in ASK_MODES:
-        if runner is None:
-            return "the Claude runner is not installed", None
-        j = runner.running_job(wt, tid, queued=True)
-        if j:
-            return f"a job for {tid} is already {j['state']} ({j['id']})", {"job": j.get("id")}
-        return runner.why_not_ask(wt, th, action, held, p), None
-    return "", None  # reply with no run on it
+        return f"{tid} not repinned: {held}" if held else ""
+    return ""  # reply
 
 
-def thread_view(wt, th, target, base, target_type=None, live=None, runner=None, held=None):
+def thread_view(wt, th, target, base, target_type=None, live=None, held=None):
     """Thread dict plus `anchor` (where it sits in the shown diff),
     `changedSinceComment`, `pin` (pin.info against the live code) and `can`
     ({action: null | why not}, why_not for each of ACTIONS)."""
@@ -445,7 +421,7 @@ def thread_view(wt, th, target, base, target_type=None, live=None, runner=None, 
     except gitx.GitError as e:
         th["pin"] = {"pin": "lost", "why": str(e), "lines": None, "path": th.get("path"), "repinTo": None}
     held = pin.why_held(wt) if held is None else held
-    th["can"] = {a: why_not(wt, th, a, runner, held, th["pin"]["pin"]) or None for a in ACTIONS}
+    th["can"] = {a: why_not(wt, th, a, held, th["pin"]["pin"]) or None for a in ACTIONS}
     side = th.get("side", "new")
     try:
         if not th.get("lines") or not th.get("path"):
@@ -477,7 +453,7 @@ def thread_view(wt, th, target, base, target_type=None, live=None, runner=None, 
     return th
 
 
-def threads_payload(wt, target=None, base=None, runner=None):
+def threads_payload(wt, target=None, base=None):
     on_worktree = (target or gitx.WORKTREE) == gitx.WORKTREE
     target = gitx.resolve_rev(wt, target or gitx.WORKTREE)
     target = _verify(wt, target, "target")
@@ -486,7 +462,7 @@ def threads_payload(wt, target=None, base=None, runner=None):
     st = store.Store(wt)
     live = pin.live_targets(wt, target if on_worktree else None)  # one snapshot, not two
     held = pin.why_held(wt)
-    threads = [thread_view(wt, th, target, base, ttype, live, runner, held) for th in st.list()]
+    threads = [thread_view(wt, th, target, base, ttype, live, held) for th in st.list()]
     return {"wt": wt, "key": st.key, "target": target, "base": base, "threads": threads,
             "others": st.other_reviews()}
 
@@ -495,7 +471,7 @@ def capture_for(wt, path, lines, side, rev=None, base=None):
     """Anchor for a new thread. `rev` is the rev the new-side lines refer to,
     `base` the old side's. A commit either names must belong to the branch
     (the merge-base counts as a base, HEAD as a rev): a thread is on the
-    PR's code. Trees (worktree and since snapshots) pass."""
+    PR's code. Trees (worktree snapshots) pass."""
     mb, head = gitx.merge_base(wt), gitx.head(wt)
     if base and _obj_type(wt, base) == "commit":
         _branch_commit(wt, base, "base", mb, head, also=mb)
@@ -522,6 +498,7 @@ class Watch:
         self.common = gitx.git_common_dir(wt)
         self.threads_dir = None
         self._key_src = None
+        self._ref_dirs = None   # [(dir, stat)] under refs/heads, refs/tags, refs/remotes
 
     @staticmethod
     def _st(p):
@@ -543,6 +520,33 @@ class Watch:
         if h.startswith("ref: "):
             sig.append(self._st(os.path.join(self.common, h[5:])))
         return tuple(sig)
+
+    def viewed_rev(self):
+        """The viewed history's rev (no git call)."""
+        return viewed.rev_at(self.common)
+
+    def _scan_ref_dirs(self):
+        # refs/ itself and the three tops even when missing: a first remote
+        # or tag creates its directory there.
+        dirs = [os.path.join(self.common, "refs")]
+        for top in ("refs/heads", "refs/tags", "refs/remotes"):
+            d = os.path.join(self.common, top)
+            dirs.append(d)
+            for root, _, _ in os.walk(d):
+                if root != d:
+                    dirs.append(root)
+        return dirs
+
+    def refs_sig(self):
+        """stat() of every ref directory (a ref update renames into its
+        directory) and packed-refs. The directory list is rescanned only
+        when one of their mtimes changes."""
+        if self._ref_dirs is not None:
+            cur = [(d, self._st(d)) for d, _ in self._ref_dirs]
+            if cur == self._ref_dirs:
+                return (tuple(cur), self._st(os.path.join(self.common, "packed-refs")))
+        self._ref_dirs = [(d, self._st(d)) for d in self._scan_ref_dirs()]
+        return (tuple(self._ref_dirs), self._st(os.path.join(self.common, "packed-refs")))
 
     def threads_sig(self):
         key = self.git_sig()[3]
@@ -652,7 +656,10 @@ class Handler(BaseHTTPRequestHandler):
                 for m, rx, fn in ROUTES:
                     mt = rx.match(path)
                     if mt and m == method:
-                        return fn(self, *[unquote(g) for g in mt.groups()])
+                        # The view's base (?baseRef=): every merge-base in
+                        # this request is against it.
+                        with gitx.using_base(self.qs.get("baseRef") or None):
+                            return fn(self, *[unquote(g) for g in mt.groups()])
                 if any(rx.match(path) for _, rx, _ in ROUTES):
                     raise ApiError(405, "method not allowed")
                 raise ApiError(404, "no such route")
@@ -661,7 +668,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.static(path)
         except ApiError as e:
             self.error(e.code, e.msg, e.data)
-        except store.StateError as e:  # a refusal (why_not, pin, runner)
+        except store.StateError as e:  # a refusal (why_not, pin)
             self.error(409, str(e), e.data)
         except store.StoreError as e:
             self.error(400, str(e))
@@ -739,7 +746,16 @@ def r_worktrees(h):
         out.append({"path": w["path"], "name": os.path.basename(w["path"].rstrip("/")),
                     "branch": w["branch"], "head": w["head"], "detached": w["detached"],
                     "key": key, "exists": exists})
-    h.json({"repo": h.app.repo, "home": h.app.home_wt(wts), "baseRef": gitx.base_ref(), "worktrees": out})
+    h.json({"repo": h.app.repo, "home": h.app.home_wt(wts), "baseRef": gitx.base_ref(h.app.repo), "worktrees": out})
+
+
+@route("GET", r"/api/refs")
+def r_refs(h):
+    """Branches to offer as a base, newest first, and the default base."""
+    wt = h.wt()
+    with gitx.using_base(None):
+        default = gitx.base_ref(wt)
+    h.json({"wt": wt, "default": default, "baseRef": gitx.base_ref(wt), "refs": gitx.branch_refs(wt)})
 
 
 @route("GET", r"/api/log")
@@ -747,30 +763,161 @@ def r_log(h):
     wt = h.wt()
     mb, found = gitx.merge_base_found(wt)
     commits = gitx.log(wt, mb) if mb else []
-    h.json({"wt": wt, "baseRef": gitx.base_ref(), "baseFound": found,
+    h.json({"wt": wt, "baseRef": gitx.base_ref(wt), "baseFound": found,
             "base": mb, "head": gitx.head(wt), "commits": commits})
+
+
+def diff_payload(app, wt, qs, review=True):
+    """The /api/diff payload for query qs ({mode, from, to, path}); with
+    review (and no path), each file's pid and review
+    (viewed.review_files). viewedRev is the history's rev."""
+    W = gitx.WORKTREE
+    mode = qs.get("mode") or "worktree"
+    path = qs.get("path") or None
+    mb, found = gitx.merge_base_found(wt)
+    frm = to = None
+    if mode == "commits":
+        # The selection as full shas (or "worktree"), so the page can
+        # match its graph rows and copy them into the URL.
+        frm, to, base, target = commits_view(wt, qs.get("from"), qs.get("to"), mb)
+    else:
+        base, target = diff_range(app, wt, mode, mb=mb)
+    d = build_diff(wt, base, target, path)
+    rs = gitx.repo_state(wt)
+    if rs and (mode == "worktree" or to == W):
+        _mark_unmerged(d["files"], rs["unmerged"])
+    d.update(wt=wt, mode=mode, baseRef=gitx.base_ref(wt), baseFound=found, repoState=rs)
+    if mode == "commits":
+        d.update({"from": frm, "to": to})
+    if review and not path:
+        fold = viewed.load(wt)
+        view = viewed.view_units(wt, mode, base, target, frm=frm, to=to, mb=mb)
+        viewed.review_files(wt, d["files"], view, fold, viewed.branch(wt))
+        d["viewedRev"] = fold.rev
+    else:
+        for f in d["files"]:
+            f.pop("core", None)
+        d["viewedRev"] = viewed.rev_at(gitx.git_common_dir(wt))
+    return d
 
 
 @route("GET", r"/api/diff")
 def r_diff(h):
-    wt = h.wt()
-    mode = h.qs.get("mode") or "worktree"
-    mb, found = gitx.merge_base_found(wt)
-    if mode == "commits":
-        # The selection as full shas, so the page can match its log rows.
-        frm, to = commit_range(wt, h.qs.get("from"), h.qs.get("to"), mb)
-        base, target = _commit_parent(wt, frm), to
-    else:
-        base, target = diff_range(h.app, wt, mode, mb=mb)
-    d = build_diff(wt, base, target, h.qs.get("path") or None)
-    rs = gitx.repo_state(wt)
-    if rs and mode in ("worktree", "since"):
-        _mark_unmerged(d["files"], rs["unmerged"])
-    d.update(wt=wt, mode=mode, baseRef=gitx.base_ref(), baseFound=found,
-             since=h.app.hub.get_since(wt), repoState=rs)
-    if mode == "commits":
-        d.update({"from": frm, "to": to})
-    h.json(d)
+    h.json(diff_payload(h.app, h.wt(), h.qs))
+
+
+@route("GET", r"/api/graph")
+def r_graph(h):
+    h.json(viewed.graph_payload(h.wt(), uncommitted=h.qs.get("uncommitted") != "0"))
+
+
+@route("GET", r"/api/viewed")
+def r_viewed(h):
+    """The review facts of /api/diff without the patch."""
+    d = diff_payload(h.app, h.wt(), h.qs)
+    h.json({"wt": d["wt"], "mode": d["mode"], "from": d.get("from"), "to": d.get("to"),
+            "rev": d["viewedRev"],
+            "files": [{"path": f["path"], "pid": f.get("pid"), "review": f.get("review")}
+                      for f in d["files"]]})
+
+
+_FULL_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+_CLIENT = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def viewed_keys(b):
+    """The validated keys of a POST /api/viewed body, deduplicated by
+    (path, pid), the entry with a unit winning; else a 400."""
+    keys = b.get("keys")
+    if not isinstance(keys, list) or not keys:
+        raise ApiError(400, "keys must be a non-empty list")
+    if len(keys) > MAX_VIEWED_KEYS:
+        raise ApiError(400, f"too many keys (max {MAX_VIEWED_KEYS})")
+    out = {}
+    for k in keys:
+        if not isinstance(k, dict):
+            raise ApiError(400, "keys must be a non-empty list")
+        p, pid, unit = k.get("path"), k.get("pid"), k.get("unit")
+        if not isinstance(p, str) or not p or "\0" in p or len(p) > 4096:
+            raise ApiError(400, "bad path")
+        if not isinstance(pid, str) or not viewed.PID_RE.match(pid):
+            raise ApiError(400, f"bad pid {pid!r}"[:120])
+        if unit is not None and not (unit == gitx.WORKTREE or
+                                     (isinstance(unit, str) and _FULL_SHA.match(unit))):
+            raise ApiError(400, f"bad unit {unit!r}"[:120])
+        key = (p, pid)
+        if key not in out or (unit and not out[key].get("unit")):
+            out[key] = {"path": p, "pid": pid, "unit": unit}
+    return list(out.values())
+
+
+def viewed_view(b):
+    """The validated {mode, from, to} of a POST /api/viewed body."""
+    v = b.get("view")
+    if not isinstance(v, dict) or v.get("mode") not in viewed.MODES:
+        mode = v.get("mode") if isinstance(v, dict) else v
+        raise ApiError(400, f"bad view mode {mode!r}"[:120])
+    out = {"mode": v["mode"]}
+    for end in ("from", "to"):
+        x = v.get(end)
+        if x in (None, ""):
+            continue
+        if not (x == gitx.WORKTREE or (isinstance(x, str) and _FULL_SHA.match(x))):
+            raise ApiError(400, f"bad view end {x!r}"[:120])
+        out[end] = x
+    return out
+
+
+@route("POST", r"/api/viewed")
+def r_viewed_post(h):
+    """Body {wt, mark, client, keys: [{path, pid, unit?}], view: {mode,
+    from?, to?}, implied?} -> {n0, rev, n}: one mark/unmark event per key."""
+    b = h.body_json()
+    h.json(write_viewed(h.app, h.wt(b), b))
+
+
+def write_viewed(app, wt, b):
+    """POST /api/viewed's work: validate b, append, publish; {n0, rev, n}."""
+    client = b.get("client")
+    if not isinstance(client, str) or not _CLIENT.match(client):
+        raise ApiError(400, "bad client")
+    keys = viewed_keys(b)
+    view = viewed_view(b)
+    if not isinstance(b.get("mark"), bool):
+        raise ApiError(400, "mark must be true or false")
+    units = sorted({k["unit"] for k in keys if k["unit"] and k["unit"] != gitx.WORKTREE})
+    if units:
+        out = gitx.run(wt, ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+                       input="".join(u + "\n" for u in units).encode())
+        found = {ln.split()[0] for ln in out.splitlines() if ln.endswith(" commit")}
+        for u in units:
+            if u not in found:
+                raise ApiError(400, f"unknown commit {gitx.short(u)!r} (unit)")
+    cu = gitx.commit_units(wt, units) if units else {}
+    br = viewed.branch(wt)
+    base_ctx = {"branch": br, "wt": os.path.basename(wt.rstrip("/")), "view": view["mode"],
+                "from": view.get("from"), "to": view.get("to"),
+                "implied": True if b.get("implied") else None}
+
+    def ctx_for(k):
+        ctx = dict(base_ctx)
+        u = k.get("unit")
+        if u:
+            ctx["unit"] = u
+            c = cu.get(u)
+            if c:
+                ctx["aid"] = c["aid"]
+                for x in c["files"] or ():
+                    if x["path"] == k["path"] and x["pid"] == k["pid"]:
+                        ctx["core"] = x["core"]
+                        break
+        return ctx
+
+    op = "mark" if b["mark"] else "unmark"
+    n0, rev = viewed.append(wt, op, keys, ctx_for, client)
+    app.hub.publish({"type": "changed", "what": "viewed", "rev": rev, "from": n0, "client": client,
+                     "keys": [[k["path"], k["pid"], op] for k in keys] if len(keys) <= 500 else None})
+    return {"n0": n0, "rev": rev, "n": len(keys)}
 
 
 def _mark_unmerged(files, unmerged):
@@ -799,7 +946,7 @@ def r_file(h):
 @route("GET", r"/api/threads")
 def r_threads(h):
     wt = h.wt()
-    h.json(threads_payload(wt, h.qs.get("target") or None, h.qs.get("base") or None, h.app.runner()))
+    h.json(threads_payload(wt, h.qs.get("target") or None, h.qs.get("base") or None))
 
 
 def _after_write(h, wt, th, code=200):
@@ -808,7 +955,7 @@ def _after_write(h, wt, th, code=200):
     try:
         tgt = gitx.resolve_rev(wt, target or gitx.WORKTREE)
         mb = gitx.merge_base(wt) or tgt
-        th = thread_view(wt, th, tgt, mb, _obj_type(wt, tgt), runner=h.app.runner())
+        th = thread_view(wt, th, tgt, mb, _obj_type(wt, tgt))
     except gitx.GitError:
         pass
     h.json(th, code)
@@ -853,9 +1000,9 @@ def _thread_op(h, tid, action, build, b=None):
         if th is None:
             raise ApiError(404, f"no thread {tid}")
         if action:
-            why, data = _why(wt, th, action, h.app.runner())
+            why = why_not(wt, th, action)
             if why:
-                raise store.StateError(why, data)
+                raise store.StateError(why)
         th = build(st, th)
     _after_write(h, wt, th)
 
@@ -918,10 +1065,10 @@ def r_repin_auto(h):
     """Repin every open orphan whose code is (nearly) unchanged."""
     b = h.body_json()
     wt = h.wt(b)
-    done = pin.auto_repin(store.Store(wt), "user")
-    if done:
+    out = pin.auto_repin(store.Store(wt), "user")
+    if out["repinned"]:
         h.app.hub.publish({"type": "changed", "what": "threads", "wt": wt})
-    h.json({"repinned": done})
+    h.json(out)
 
 
 @route("POST", r"/api/threads/clear-lost")
@@ -934,7 +1081,6 @@ def r_clear_lost(h):
     if held:
         raise store.StateError(f"Nothing cleared: {held}")
     st = store.Store(wt)
-    runner = h.app.runner()
     live = pin.live_targets(wt)
     cleared = []
     with st.lock():
@@ -942,7 +1088,7 @@ def r_clear_lost(h):
             if th.get("broken") or th.get("status") != "open":
                 continue
             p = pin.pin_of(wt, th, live)
-            if p == "lost" and not why_not(wt, th, "discard", runner, held, p):
+            if p == "lost" and not why_not(wt, th, "discard", held, p):
                 st.apply({"op": "resolve", "thread": th["id"], "kind": "discarded",
                           "body": b.get("body")}, "user")
                 cleared.append(th["id"])
@@ -958,58 +1104,15 @@ def r_send_open(h):
     b = h.body_json()
     wt = h.wt(b)
     st = store.Store(wt)
-    runner = h.app.runner()
     sent = []
     with st.lock():
         for th in st.list():
-            if not why_not(wt, th, "send", runner):
+            if not why_not(wt, th, "send"):
                 st.apply({"op": "event", "event": "sent", "thread": th["id"]}, "user")
                 sent.append(th["id"])
     if sent:
         h.app.hub.publish({"type": "changed", "what": "threads", "wt": wt})
     h.json({"sent": sent})
-
-
-@route("POST", r"/api/threads/(T-\d+)/ask")
-def r_ask(h, tid):
-    b = h.body_json()
-    wt = h.wt(b)
-    mode = b.get("mode") or "answer"
-    if mode not in ASK_MODES:
-        raise ApiError(400, "mode must be answer, fix, verify or triage")
-    if not store.Store(wt).path_of(tid):
-        raise ApiError(404, f"no thread {tid}")
-    runner = h.app.runner()
-    if runner is None:
-        raise ApiError(501, "the Claude runner is not installed")
-    # Refusals are store.StateError (409); the dirty guard's data has force: true.
-    h.json(runner.enqueue(h.app.hub, wt, tid, mode, force=bool(b.get("force"))), 202)
-
-
-@route("POST", r"/api/jobs/([\w.-]+)/stop")
-def r_stop(h, job_id):
-    h.body_json()
-    runner = h.app.runner()
-    if runner is None:
-        raise ApiError(501, "the Claude runner is not installed")
-    res = runner.stop(job_id)
-    if res is False:
-        raise ApiError(404, f"no running job {job_id}")
-    h.json(res if isinstance(res, dict) else {"id": job_id, "stopping": True})
-
-
-def _jobs(h):
-    runner = h.app.runner()
-    for name in ("list_jobs", "jobs"):
-        fn = getattr(runner, name, None) if runner else None
-        if callable(fn):
-            return list(fn())
-    return h.app.hub.jobs()
-
-
-@route("GET", r"/api/jobs")
-def r_jobs(h):
-    h.json({"jobs": _jobs(h)})
 
 
 # Seconds of silence after which the event stream sends a ping event, so a
@@ -1037,9 +1140,23 @@ def r_events(h):
             h.wfile.write(b"data: " + json.dumps(ev, ensure_ascii=False).encode("utf-8") + b"\n\n")
             h.wfile.flush()
 
+        def replay(after):
+            """Send the history's events after rev `after` as one viewed
+            event (no client: every page applies them), keys from the
+            fold's tail when it has them; returns the rev sent up to."""
+            vfold = viewed.load_at(w.common)
+            if vfold.rev <= after:
+                return after
+            evs = vfold.since(after)
+            keys = ([[p, pid, op] for _, op, p, pid in evs]
+                    if evs is not None and len(evs) <= 500 else None)
+            emit({"type": "changed", "what": "viewed", "rev": vfold.rev, "from": after + 1, "keys": keys})
+            return vfold.rev
+
         h.wfile.write(b"retry: 3000\n\n")
-        emit({"type": "hello", "wt": wt, "since": h.app.hub.get_since(wt)})
-        gsig, tsig = w.git_sig(), w.threads_sig()
+        vrev = w.viewed_rev()
+        emit({"type": "hello", "wt": wt, "viewedRev": vrev})
+        gsig, tsig, rsig = w.git_sig(), w.threads_sig(), w.refs_sig()
         poll = h.app.poll
         next_poll = time.monotonic() + poll
         last_write = time.monotonic()
@@ -1047,11 +1164,24 @@ def r_events(h):
             timeout = max(0.0, next_poll - time.monotonic())
             try:
                 ev = q.get(timeout=timeout)
+                if ev.get("type") == "changed" and ev.get("what") == "viewed":
+                    # The history is repo-wide; each rev goes out once per
+                    # stream (the poll below may have sent it already), and
+                    # in order: an event that does not follow on from what
+                    # the stream sent (another process's write the poll has
+                    # not seen yet, or two writers publishing out of order)
+                    # goes out as a replay of everything since, from the log.
+                    if isinstance(ev.get("rev"), int) and ev["rev"] > vrev:
+                        frm = ev.get("from")
+                        if isinstance(frm, int) and frm <= vrev + 1:
+                            vrev = ev["rev"]
+                            emit(ev)
+                        else:
+                            vrev = replay(vrev)
+                        last_write = time.monotonic()
+                    continue
                 ewt = ev.get("wt")
-                # A job's state changes (events carrying `job`) go to every
-                # page: the runner is one queue for all worktrees, so a job
-                # elsewhere can hold up this one. Its text and tool deltas don't.
-                if not ewt or _norm(ewt) == want or (ev.get("type") == "job" and "job" in ev):
+                if not ewt or _norm(ewt) == want:
                     emit(ev)
                     last_write = time.monotonic()
                 continue
@@ -1066,6 +1196,15 @@ def r_events(h):
             if t != tsig:
                 tsig = t
                 emit({"type": "changed", "what": "threads", "wt": wt})
+                last_write = time.monotonic()
+            r = w.refs_sig()
+            if r != rsig:
+                rsig = r
+                emit({"type": "changed", "what": "refs", "wt": wt})
+                last_write = time.monotonic()
+            if viewed.rev_at(w.common) > vrev:
+                # Written by another process (or before the hub event got here).
+                vrev = replay(vrev)
                 last_write = time.monotonic()
             if time.monotonic() - last_write > HEARTBEAT:
                 # An event, not an SSE comment: the page's watchdog
@@ -1096,7 +1235,7 @@ class Server(ThreadingHTTPServer):
 
 
 def make_server(host="0.0.0.0", port=DEFAULT_PORT, *, repo=None, ui_dir=None, poll=2.0, hub=None, home=None):
-    """Bound (not yet serving) Server; `.app.hub` is the JobHub. Port 0 picks a free port."""
+    """Bound (not yet serving) Server; `.app.hub` is the Hub. Port 0 picks a free port."""
     return Server((host, port), App(repo=repo, ui_dir=ui_dir, poll=poll, hub=hub, home=home))
 
 
@@ -1112,7 +1251,3 @@ def serve(host="0.0.0.0", port=None, *, repo=None, ui_dir=None, poll=2.0):
     finally:
         srv.stopping = True
         srv.server_close()
-        # Don't orphan a running `claude -p` (a Fix would keep editing the worktree).
-        runner = sys.modules.get("vr.runner")
-        if runner is not None:
-            runner.shutdown()

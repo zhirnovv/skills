@@ -22,24 +22,60 @@ export function toks(s) {
 }
 
 export function pretty(seq) {
-  return seq.replace(/<Space>/g, '␣ ').replace(/<CR>/g, '⏎').replace(/<S-Esc>/g, 'Shift-Esc').replace(/<Esc>/g, 'Esc').replace(/<C-(.)>/g, 'Ctrl-$1').replace(/<Down>/g, '↓').replace(/<Up>/g, '↑').trim();
+  return seq.replace(/<Space>/g, '␣ ').replace(/<C-CR>/g, 'Ctrl-⏎').replace(/<S-CR>/g, 'Shift-⏎').replace(/<CR>/g, '⏎').replace(/<S-Esc>/g, 'Shift-Esc').replace(/<Esc>/g, 'Esc').replace(/<C-(.)>/g, 'Ctrl-$1').replace(/<Down>/g, '↓').replace(/<Up>/g, '↑').trim();
 }
 
 export const GROUPS = {
-  '<Space>': 'leader', '<Space>c': 'compare', g: 'go', d: 'clear', z: 'fold / view', ']': 'next', '[': 'previous',
-  s: 'resolve thread', a: 'ask Claude', y: 'yank',
+  '<Space>': 'leader', '<Space>c': 'commits', g: 'go', d: 'clear', z: 'fold / view', ']': 'next', '[': 'previous',
+  s: 'resolve / reopen thread', y: 'yank',
 };
 
 export const MAPS = [];
+// Every binding with an id, by id: the one source the UI's tooltips
+// (tooltip.js), the help's essentials card and the tests read. One id may
+// stand for several bindings (per window, per mode): its keys are theirs
+// together, its tip and description the first one's.
+export const ACTIONS = new Map();
 
 // keys: one sequence or several (the first is shown, the rest are aliases).
 // opt.modes: 'n', 'v' or 'nv'; opt.win: the windows it applies to;
-// opt.displayOnly: listed in the help, handled elsewhere (never dispatched).
+// opt.displayOnly: listed in the help, handled elsewhere (never dispatched);
+// opt.id: the action id a control names in data-action (tooltip.js);
+// opt.tip: the short label a tooltip and the essentials card show (else
+// the description); opt.essential: its place in the help's essentials card.
 export function map(keys, sec, desc, run, opt = {}) {
   const all = [].concat(keys);
   for (const k of all) {
-    MAPS.push({ seq: k, toks: toks(k), sec, desc, run, modes: opt.modes || 'n', win: opt.win, displayOnly: !!opt.displayOnly, alias: k !== all[0], keys: all });
+    MAPS.push({ seq: k, toks: toks(k), sec, desc, run, modes: opt.modes || 'n', win: opt.win, displayOnly: !!opt.displayOnly, alias: k !== all[0], keys: all, id: opt.id, essential: opt.essential });
   }
+  if (!opt.id) return;
+  const a = ACTIONS.get(opt.id);
+  if (!a) {
+    ACTIONS.set(opt.id, { id: opt.id, sec, desc, tip: opt.tip || desc, keys: [...all], modes: opt.modes || 'n', win: opt.win || null, essential: opt.essential || 0 });
+    return;
+  }
+  for (const k of all) if (!a.keys.includes(k)) a.keys.push(k);
+  a.win = a.win && opt.win ? [...new Set([...a.win, ...opt.win])] : null;
+  if (!a.modes.includes('n') && (opt.modes || 'n').includes('n')) a.modes = 'n' + a.modes;
+}
+
+// The binding an id names: {id, sec, desc, tip, keys, modes, win,
+// essential}, or null.
+export const action = (id) => ACTIONS.get(id) || null;
+
+// The essentials card's actions, in their order.
+export const essentials = () => [...ACTIONS.values()].filter((a) => a.essential).sort((a, b) => a.essential - b.essential);
+
+// How a screen reader should say a key sequence: 'Shift J', 'Space c p'.
+export function spoken(seq) {
+  return toks(seq).map((t) => {
+    const m = /^<(?:([CS])-)?(.+)>$/.exec(t);
+    if (m) {
+      const name = { Space: 'Space', CR: 'Enter', Esc: 'Escape', Down: 'Down arrow', Up: 'Up arrow' }[m[2]] || m[2];
+      return (m[1] === 'C' ? 'Control ' : m[1] === 'S' ? 'Shift ' : '') + name;
+    }
+    return /^[A-Z]$/.test(t) ? `Shift ${t}` : t;
+  }).join(' ');
 }
 
 export function usable(m) {
@@ -91,7 +127,7 @@ export function onKey(e) {
     }
     return;
   }
-  if (t && t.closest && t.closest('.menu-list') && menuKeys(e, t)) return;
+  if (t && t.closest && t.closest('.menu-list, .glist') && menuKeys(e, t)) return;
   // The ? help is a modal dialog: it takes every key (hud.helpKey).
   if (K.help) return helpKey(e);
   const tok = token(e);
@@ -159,11 +195,11 @@ function nativeKey(t, tok) {
   return false;
 }
 
-// j/k and the arrows inside a dropdown (the commit picker, a card's
-// menus), over the items menu.menuItems can reach; Enter and Space press
-// the focused item natively.
+// j/k and the arrows inside a dropdown (a card's menus) or the commit
+// graph, over the items menu.menuItems can reach; Enter and Space press
+// the focused item natively, Shift-Enter shift-clicks it (a graph range).
 function menuKeys(e, t) {
-  const btns = menuItems(t.closest('.menu-list'));
+  const btns = menuItems(t.closest('.menu-list, .glist'));
   if (!btns.length) return false;
   const i = btns.indexOf(t);
   if (e.key === 'j' || e.key === 'ArrowDown') btns[Math.min(i + 1, btns.length - 1)].focus();

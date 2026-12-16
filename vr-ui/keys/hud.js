@@ -4,16 +4,17 @@
 import { h, put, editable } from '../dom.js';
 import { locText, dirText } from '../fmt.js';
 import { S } from '../state.js';
-import { FILTERS, activeJob, jobRunning } from '../model.js';
+import { FILTERS } from '../model.js';
 import { turnText } from '../chips.js';
 import { setHot } from '../ranges.js';
 import { applyLayout } from '../layout.js';
 import { K, L, WIN_NAME } from './state.js';
-import { MAPS, GROUPS, usable, pretty, reset } from './dispatch.js';
+import { MAPS, GROUPS, usable, pretty, reset, essentials } from './dispatch.js';
 import { curThread, treeKeyNow, noFiles } from './lists.js';
 import { oldNew, curRow, selRange, noRows } from './cursor.js';
 
 let wk = null, helpEl = null, sl = null, helpBox = null, helpClose = null, helpReturn = null;
+let allOpen = false, query = ''; // the help's All keys section, as left this session
 
 export function initHud() {
   wk = h('div', { id: 'whichkey', hidden: true });
@@ -22,8 +23,17 @@ export function initHud() {
   helpEl = h('div', { id: 'keyhelp', hidden: true, onclick: (e) => { if (e.target === helpEl) toggleHelp(false); } });
   helpBox = h('div', { class: 'kh-box', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Keyboard shortcuts', tabindex: '-1' });
   // The pointer's (and touch's) way out; keys close it too (helpKey).
-  helpClose = h('button', { class: 'btn ghost sm icon kh-close', type: 'button', 'aria-label': 'Close keyboard shortcuts', title: 'Close (Esc)', onclick: () => toggleHelp(false) }, '×');
+  helpClose = h('button', { class: 'btn ghost sm icon kh-close', type: 'button', 'aria-label': 'Close keyboard shortcuts', dataset: { tip: 'Close' }, onclick: () => toggleHelp(false) }, '×');
   helpEl.append(helpBox);
+  // Tab stays in the dialog, a text box (the search) included: dispatch
+  // leaves a text box's keys alone, so this listener does it.
+  helpBox.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    e.preventDefault();
+    const stops = [helpBox, ...helpBox.querySelectorAll('button, summary, input')].filter((x) => x.offsetParent !== null || x === helpBox);
+    const i = stops.indexOf(document.activeElement);
+    stops[(i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus({ preventScroll: true });
+  });
   // The status line's parts are built once and updated in place: status()
   // runs on every key and scroll frame.
   sl = {
@@ -34,9 +44,9 @@ export function initHud() {
     thread: h('span', { class: 'sl-thread', hidden: true }),
     threadText: document.createTextNode(''),
     threadHint: h('span', { class: 'sl-hint' }),
-    max: h('span', { class: 'sl-max', title: 'Shift-Esc restores the layout', hidden: true }, 'MAXIMIZED'),
+    max: h('span', { class: 'sl-max', 'data-action': 'layout.maximize', hidden: true }, 'MAXIMIZED'),
     pend: h('span', { class: 'sl-pend', hidden: true }),
-    help: h('button', { class: 'sl-help', type: 'button', title: 'Keyboard shortcuts (?)', onclick: () => toggleHelp() }, '? keys'),
+    help: h('button', { class: 'sl-help', type: 'button', 'data-action': 'help', onclick: () => toggleHelp() }, '? keys'),
   };
   sl.thread.append(sl.threadText, sl.threadHint);
   sl.el.append(sl.mode, sl.win, sl.loc, sl.thread, h('span', { class: 'grow' }), sl.max, sl.pend, sl.help);
@@ -78,22 +88,80 @@ export function toggleHelp(show) {
     return;
   }
   if (!was) helpReturn = document.activeElement;
+  // A short card of the keys a review needs (the bindings marked
+  // essential, dispatch.essentials), then every binding under All keys,
+  // folded, with a search.
+  const ess = essentials();
   const secs = new Map();
   for (const m of MAPS) {
     if (m.alias) continue;
     if (!secs.has(m.sec)) secs.set(m.sec, []);
     secs.get(m.sec).push(m);
   }
+  const search = h('input', { type: 'search', class: 'kh-search', placeholder: 'Search keys and what they do', 'aria-label': 'Search keys', autocomplete: 'off', value: query });
+  const empty = h('p', { class: 'muted small kh-none', hidden: true }, 'No key matches.');
+  const cols = h('div', { class: 'kh-cols' }, ...[...secs].map(([sec, ms]) => h('section', null, h('h4', null, sec),
+    ...ms.map((m) => h('div', { class: 'kh-row', dataset: { find: `${m.keys.map(pretty).join(' ')} ${m.keys.join(' ')} ${m.desc} ${sec}`.toLowerCase() } },
+      h('span', { class: 'kh-keys' }, ...m.keys.map((k) => h('kbd', null, pretty(k)))),
+      h('span', null, m.desc, m.modes === 'v' ? h('span', { class: 'muted' }, ' (visual)') : '', winNote(m)))))));
+  const all = h('details', { class: 'kh-all', open: allOpen || !!query || null },
+    h('summary', null, h('b', null, 'All keys'), h('span', { class: 'muted small' }, ` ${MAPS.filter((m) => !m.alias).length} bindings`)),
+    h('div', { class: 'kh-find' }, search),
+    empty, cols);
+  all.addEventListener('toggle', () => { allOpen = all.open; });
+  const filter = () => {
+    query = search.value;
+    const q = query.trim().toLowerCase();
+    let shown = 0;
+    for (const sec of cols.children) {
+      let n = 0;
+      for (const r of sec.querySelectorAll('.kh-row')) {
+        r.hidden = !!q && !r.dataset.find.includes(q);
+        if (!r.hidden) n++;
+      }
+      sec.hidden = !n;
+      shown += n;
+    }
+    empty.hidden = !!shown;
+  };
+  search.addEventListener('input', filter);
+  // Esc in the search clears it, then closes the help (dispatch would only
+  // leave the box).
+  search.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (search.value) {
+      search.value = '';
+      filter();
+    } else {
+      toggleHelp(false);
+      status();
+    }
+  });
+  filter();
   put(helpBox,
     h('div', { class: 'kh-top' },
-      h('div', { class: 'kh-intro' }, h('b', null, 'Keys'), h('span', { class: 'muted small' }, `Counts work on motions (5j, 3]c, 42G). In a text box: Ctrl/⌘+Enter sends, Esc leaves it. Here: ${HELP_SCROLL_TEXT} scroll; any other key closes.`)),
+      h('div', { class: 'kh-intro' }, h('b', null, 'Keys'), h('span', { class: 'muted small' }, `Hover a button to see its key. Counts work on motions (5j, 3]c). Here: / searches, ${HELP_SCROLL_TEXT} scroll; any other key closes.`)),
       helpClose),
-    h('div', { class: 'kh-cols' }, ...[...secs].map(([sec, ms]) => h('section', null, h('h4', null, sec),
-      ...ms.map((m) => h('div', { class: 'kh-row' },
-        h('span', { class: 'kh-keys' }, ...m.keys.map((k) => h('kbd', null, pretty(k)))),
-        h('span', null, m.desc, m.modes === 'v' ? h('span', { class: 'muted' }, ' (visual)') : '', winNote(m))))))));
+    h('section', { class: 'kh-ess', 'aria-label': 'Essentials' },
+      h('h4', null, 'Essentials'),
+      h('div', { class: 'kh-ess-grid' }, ...ess.map((a) => h('div', { class: 'kh-row' },
+        h('span', { class: 'kh-keys' }, ...a.keys.slice(0, 2).map((k) => h('kbd', null, pretty(k)))),
+        h('span', null, a.tip))))),
+    all);
   helpBox.scrollTop = 0;
   helpBox.focus({ preventScroll: true });
+}
+
+// The help's search: open All keys and type there.
+function findKeys() {
+  const all = helpBox.querySelector('.kh-all');
+  if (!all) return;
+  all.open = true;
+  const s = all.querySelector('.kh-search');
+  s.focus({ preventScroll: true });
+  s.select();
 }
 
 // Where a binding works, when not in every window: '(diff)',
@@ -103,8 +171,9 @@ function winNote(m) {
   return h('span', { class: 'muted' }, ` (${m.win.map((w) => WIN_NAME[w]).join(', ')})`);
 }
 
-// Every key while the help shows: Tab stays in it (between the box and its
-// close button), the scrolling keys scroll it, a lone modifier does
+// Every key while the help shows (but in its search box): Tab stays in it
+// (initHud's listener), / goes to the search, Enter and Space on the All
+// keys summary fold it, the scrolling keys scroll it, a lone modifier does
 // nothing, and any other key (? and Esc included) closes it without acting
 // behind it. HELP_SCROLL_TEXT is the help's own hint for HELP_SCROLL.
 const HELP_SCROLL = {
@@ -114,8 +183,10 @@ const HELP_SCROLL = {
 const HELP_SCROLL_TEXT = 'j / k, ↓ / ↑, PageDown / PageUp, Space, Home / End';
 export function helpKey(e) {
   if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) return;
+  if (e.key === 'Tab') return;
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.tagName === 'SUMMARY') return;
   e.preventDefault();
-  if (e.key === 'Tab') return (document.activeElement === helpClose ? helpBox : helpClose).focus({ preventScroll: true });
+  if (e.key === '/') return findKeys();
   // Space on the close button presses it, as any non-scrolling key does.
   const how = e.target === helpClose && e.key === ' ' ? null : HELP_SCROLL[e.key];
   if (how && !e.ctrlKey) {
@@ -167,11 +238,8 @@ export function status() {
   sl.loc.title = loc;
   sl.thread.hidden = !t;
   if (t) {
-    // While a run is on its way only what still applies is hinted: a
-    // reply before it starts; nothing while it runs (the job bar stops it).
-    const job = activeJob(S, t.id);
-    sl.threadText.textContent = `${t.id} · ${job ? (jobRunning(job) ? 'Claude running' : 'Claude queued') : turnText(t)}`;
-    setText(sl.threadHint, job ? (jobRunning(job) ? '' : 'r reply') : t.status === 'open' ? 'r reply · s resolve · a ask' : 'u reopen · r reply');
+    sl.threadText.textContent = `${t.id} · ${turnText(t)}`;
+    setText(sl.threadHint, t.status === 'open' ? 'r reply · s resolve' : 'so reopen · r reply');
   }
   sl.max.hidden = !L.max;
   const pend = K.count + pretty(K.pending.join(''));

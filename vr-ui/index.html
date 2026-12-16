@@ -19,46 +19,55 @@
 <header id="top">
   <div class="row">
     <span class="brand">vr</span>
-    <button id="refresh" class="btn ghost icon" title="Refresh (Space r)" aria-label="Refresh"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a5.5 5.5 0 1 0 5.27 7.07.75.75 0 1 1 1.44.43A7 7 0 1 1 12.95 3.4V2a.75.75 0 0 1 1.5 0v3.25a.75.75 0 0 1-.75.75h-3.25a.75.75 0 0 1 0-1.5h1.58A5.48 5.48 0 0 0 8 2.5Z"/></svg></button>
+    <button id="refresh" class="btn ghost icon" data-action="refresh" aria-label="Refresh"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a5.5 5.5 0 1 0 5.27 7.07.75.75 0 1 1 1.44.43A7 7 0 1 1 12.95 3.4V2a.75.75 0 0 1 1.5 0v3.25a.75.75 0 0 1-.75.75h-3.25a.75.75 0 0 1 0-1.5h1.58A5.48 5.48 0 0 0 8 2.5Z"/></svg></button>
     <span id="live" class="live" title="Live updates"></span>
     <span id="conn" class="conn" role="status" hidden>vr server not reachable · retrying</span>
     <span class="grow"></span>
-    <div id="jobbar" class="jobbar" hidden></div>
     <div class="seg" role="group" aria-label="Panes">
-      <button id="toggle-left" class="icon" title="Show/hide files and diff controls (Space e)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 2h10.5c.97 0 1.75.78 1.75 1.75v8.5c0 .97-.78 1.75-1.75 1.75H2.75C1.78 14 1 13.22 1 12.25v-8.5C1 2.78 1.78 2 2.75 2ZM2.5 3.75v8.5c0 .14.11.25.25.25H5.5v-9H2.75a.25.25 0 0 0-.25.25Zm4.5 8.75h6.25c.14 0 .25-.11.25-.25v-8.5a.25.25 0 0 0-.25-.25H7Z"/></svg><span class="sr-only">Files</span></button>
-      <button id="toggle-right" class="icon" title="Show/hide threads (Space t)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M13.25 2c.97 0 1.75.78 1.75 1.75v8.5c0 .97-.78 1.75-1.75 1.75H2.75C1.78 14 1 13.22 1 12.25v-8.5C1 2.78 1.78 2 2.75 2Zm.25 1.75a.25.25 0 0 0-.25-.25H10.5v9h2.75c.14 0 .25-.11.25-.25ZM9 12.5v-9H2.75a.25.25 0 0 0-.25.25v8.5c0 .14.11.25.25.25Z"/></svg><span class="sr-only">Threads</span></button>
+      <button id="toggle-left" class="icon" data-action="pane.files"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 2h10.5c.97 0 1.75.78 1.75 1.75v8.5c0 .97-.78 1.75-1.75 1.75H2.75C1.78 14 1 13.22 1 12.25v-8.5C1 2.78 1.78 2 2.75 2ZM2.5 3.75v8.5c0 .14.11.25.25.25H5.5v-9H2.75a.25.25 0 0 0-.25.25Zm4.5 8.75h6.25c.14 0 .25-.11.25-.25v-8.5a.25.25 0 0 0-.25-.25H7Z"/></svg><span class="sr-only">Files</span></button>
+      <button id="toggle-right" class="icon" data-action="pane.threads"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M13.25 2c.97 0 1.75.78 1.75 1.75v8.5c0 .97-.78 1.75-1.75 1.75H2.75C1.78 14 1 13.22 1 12.25v-8.5C1 2.78 1.78 2 2.75 2Zm.25 1.75a.25.25 0 0 0-.25-.25H10.5v9h2.75c.14 0 .25-.11.25-.25ZM9 12.5v-9H2.75a.25.25 0 0 0-.25.25v8.5c0 .14.11.25.25.25Z"/></svg><span class="sr-only">Threads</span></button>
     </div>
   </div>
 </header>
 <main id="main">
-  <nav id="left" aria-label="Files and diff controls">
+  <nav id="left" aria-label="Commits, files and diff controls">
     <div class="lhead">
-      <select id="wt" title="Worktree"></select>
+      <select id="wt" aria-label="Worktree" data-action="worktree.pick"></select>
       <div id="range" class="range"></div>
-      <div id="compare" class="seg" role="group" aria-label="Compare">
-        <button data-mode="worktree" title="Merge-base to working tree, untracked files included">Worktree</button>
-        <button data-mode="head" title="Merge-base to HEAD">HEAD</button>
-        <button data-mode="since" title="What the last Claude Fix changed" hidden>Since Claude</button>
+      <div class="lrow base-row">
+        <label for="base" class="muted small">Base</label>
+        <input id="base" type="text" list="base-refs" autocomplete="off" spellcheck="false" aria-label="Diff base: the branch the whole-branch views compare against" data-action="base.pick">
+        <datalist id="base-refs"></datalist>
       </div>
       <div class="lrow">
-        <details id="commits" class="menu commits">
-          <summary id="commits-sum" class="btn">Commits<span class="chev caret"></span></summary>
-          <div id="commits-list" class="menu-list wide"></div>
-        </details>
+        <div id="compare" class="seg" role="group" aria-label="Whole branch">
+          <button data-mode="worktree" data-action="compare.worktree">Worktree</button>
+          <button data-mode="head" data-action="compare.head">HEAD</button>
+        </div>
         <div id="style" class="seg" role="group" aria-label="Diff style">
-          <button data-style="unified">Unified</button>
-          <button data-style="split">Split</button>
+          <button data-style="unified" data-action="diff.style">Unified</button>
+          <button data-style="split" data-action="diff.style">Split</button>
         </div>
       </div>
     </div>
+    <section id="graph-box" aria-label="Commits">
+      <div class="ghead phead"><b>Commits</b><span id="graph-sum" class="muted small"></span></div>
+      <div id="commits-list" class="glist graph"></div>
+    </section>
+    <div id="graph-split" class="hsplit" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the commits section" title="Drag (or arrow keys) to resize · double-click resets"></div>
     <div id="left-scroll">
-      <div class="phead tree-head"><button id="tree-toggle" class="ftoggle" aria-expanded="true" title="Show/hide the file list"><span class="chev"></span></button><span id="tree-total"></span><span class="grow"></span><button id="sort" class="btn sm ghost" title="Sort order">A–Z</button></div>
-      <input id="tree-filter" type="search" placeholder="Filter files" autocomplete="off">
+      <div class="tree-top">
+      <div class="phead tree-head"><button id="tree-toggle" class="ftoggle" aria-expanded="true" title="Show/hide the file list"><span class="chev"></span></button><span id="tree-total"></span><span class="tree-ctl"><button id="tree-fold" class="btn sm ghost icon" type="button" aria-label="Collapse all folders" data-action="tree.collapseAll"><span class="fold-ic shut" aria-hidden="true"><span class="chev"></span><span class="chev"></span></span></button><button id="tree-unfold" class="btn sm ghost icon" type="button" aria-label="Expand all folders" data-action="tree.expandAll"><span class="fold-ic" aria-hidden="true"><span class="chev"></span><span class="chev"></span></span></button><span id="vfilter" class="seg sm" role="group" aria-label="Which files to show"></span></span></div>
+      <div id="tree-note" class="tree-note muted small" role="status" aria-live="polite" hidden></div>
+      </div>
+      <input id="tree-filter" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" data-action="files.filter">
       <div id="tree"></div>
     </div>
   </nav>
-<section id="center" aria-label="Diff">
+  <header id="commitbar" aria-label="Commit" hidden></header>
+  <section id="center" aria-label="Diff">
     <div id="diff-status" class="placeholder">Loading…</div>
+    <div id="inbox-note" class="inbox-note" role="status" hidden></div>
     <div id="files"></div>
   </section>
   <aside id="right" aria-label="Threads">
@@ -72,8 +81,7 @@
     <div id="draft-slot"></div>
     <div id="convs"></div>
     <div class="pfoot" hidden>
-      <button id="verify-changed" class="btn sm claude" hidden title="Ask Claude, one thread at a time, whether the new code addresses each outdated open thread; it resolves the ones that are done (Space a)">Verify changed with Claude</button>
-      <button id="send-open" class="btn sm claude" hidden title="Marks open threads that are waiting on Claude so /v:review handles them first (your-turn threads are skipped) (Space s)">Send to Claude</button>
+      <button id="send-open" class="btn sm claude" hidden data-action="threads.sendOpen">Send to Claude</button>
     </div>
   </aside>
 </main>

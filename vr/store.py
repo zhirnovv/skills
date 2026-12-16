@@ -17,17 +17,22 @@ from datetime import datetime, timezone
 
 from . import gitx
 
-EVENTS = ("sent", "resolve", "reopen", "ask-answer", "ask-fix", "repin", "late")
+# legacy: ask-answer, ask-fix and late came from the removed headless Claude
+# jobs; still read (and accepted) so old thread files load.
+EVENTS = ("sent", "resolve", "reopen", "ask-answer", "ask-fix", "repin", "late")  # legacy: ask-*, late
 STATUSES = ("open", "resolved")
 RES_KINDS = ("manual", "code-change", "answered", "wontfix", "discarded")
 AUTHOR_RE = re.compile(r"^[\w.@+-]+$")
-HEADER_RE = re.compile(r"^## (c\d+) · (\S+) · (\S+Z)((?: \[(?:event|run): [\w-]+\])*)$")
-TAG_RE = re.compile(r" \[(event|run): ([\w-]+)\]")
+# legacy: [run: R-n] tags came from the removed headless Claude jobs: read and kept.
+HEADER_RE = re.compile(r"^## (c\d+) · (\S+) · (\S+Z)((?: \[(?:event|run): [\w-]+\])*)$")  # legacy: run
+TAG_RE = re.compile(r" \[(event|run): ([\w-]+)\]")  # legacy: run
 ESC_RE = re.compile(r"^(\\*)## c\d")
 UNESC_RE = re.compile(r"^\\(\\*## c\d)")
 FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 THREAD_FILE_RE = re.compile(r"^(T-\d{3,})(?:-[\w.-]*)?\.md$")
 ID_RE = re.compile(r"^T-\d{3,}$")
+# claude_job_session is legacy: never written, kept in place so old files
+# don't reorder on their next write.
 KEY_ORDER = ("id", "status", "path", "side", "lines", "commit", "dirty", "src", "binary",
              "snippet", "before", "after", "resolution", "claude_session", "claude_job_session", "created")
 ANCHOR_KEYS = ("path", "side", "lines", "commit", "dirty", "src", "binary", "snippet", "before", "after")
@@ -48,7 +53,7 @@ class ParseError(StoreError):
 
 class StateError(StoreError):
     """A refusal: the action does not apply to the thread as it now stands
-    (resolving a resolved thread, a run on it, pins held mid-rebase): usually
+    (resolving a resolved thread, pins held mid-rebase): usually
     a stale view or a repeated click. The server answers 409 with `data`."""
 
     def __init__(self, msg, data=None):
@@ -157,7 +162,7 @@ def parse_thread(text):
                 if kind == "event":
                     events.append(val)
                 else:
-                    run = val
+                    run = val  # legacy
             cur = {"id": h.group(1), "author": h.group(2), "at": h.group(3),
                    "events": events, "run": run, "_body": []}
             comments.append(cur)
@@ -209,8 +214,8 @@ def dump_thread(th):
         out += [fence, ""]
     for c in th.get("comments", []):
         tags = "".join(f" [event: {e}]" for e in c.get("events") or [])
-        if c.get("run"):
-            tags += f" [run: {c['run']}]"
+        if c.get("run"):  # legacy
+            tags += f" [run: {c['run']}]"  # legacy
         out.append(f"## {c['id']} · {c['author']} · {c['at']}{tags}")
         body = escape_body(_clean_body(c.get("body", "")))
         if body:
@@ -223,7 +228,7 @@ def dump_thread(th):
 
 def _bookkeeping(c):
     ev = set(c.get("events") or [])
-    return ("repin" in ev or "late" in ev
+    return ("repin" in ev or "late" in ev  # legacy: late
             or (bool(ev) and ev <= {"resolve", "reopen"} and not c.get("body")))
 
 
@@ -232,10 +237,10 @@ def derive(th):
     cs = th.get("comments") or []
     # Bookkeeping doesn't change whose turn it is: a repin, or a bare
     # resolve or reopen (nothing said), so an undone resolve gives the turn
-    # back to whoever had it. A late reply (a run that started before the
-    # user's newer comment, runner._write_back) answered an older state of
-    # the thread, so the newer comment still waits on Claude. A sent event
-    # is a handoff: it counts.
+    # back to whoever had it. A late reply (legacy: written by a removed
+    # headless Claude job that started before the user's newer comment)
+    # answered an older state of the thread, so the newer comment still
+    # waits on Claude. A sent event is a handoff: it counts.
     talk = [c for c in cs if not _bookkeeping(c)]
     last = talk[-1]["author"] if talk else None
     th["lastAuthor"] = last
@@ -246,14 +251,25 @@ def derive(th):
     first = cs[0]["body"] if cs else ""
     q = "??" in first or first.rstrip().endswith("?")
     th["intent"] = "question" if q else "change"
+    # Sent until Claude says something: its bookkeeping (a repin by
+    # `vr sync`, a bare resolve) is not an answer, so it keeps the flag.
     sent = False
     for c in cs:
         if "sent" in (c.get("events") or []):
             sent = True
-        elif c["author"] == "claude":
+        elif c["author"] == "claude" and not _bookkeeping(c):
             sent = False
     th["sent"] = sent and th.get("status") != "resolved"
     return th
+
+
+def first_line(th, n=70):
+    """The first line of th's first non-empty comment, cut to n chars."""
+    for c in th.get("comments") or []:
+        if c.get("body"):
+            line = c["body"].split("\n", 1)[0]
+            return line if len(line) <= n else line[:n - 3] + "..."
+    return ""
 
 
 def why_not_send(th):
@@ -321,22 +337,53 @@ def slugify(path, n=40):
     return s.strip("-") or "thread"
 
 
+@contextlib.contextmanager
+def flock(path):
+    """Exclusive fcntl.flock on path (created if missing), reentrant per
+    thread and path. Store.lock and the viewed history (vr.viewed) both
+    use <git-common-dir>/vr.lock."""
+    held = _held.__dict__.setdefault("depth", {})
+    if held.get(path):
+        held[path] += 1
+        try:
+            yield
+        finally:
+            held[path] -= 1
+        return
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        held[path] = 1
+        try:
+            yield
+        finally:
+            held[path] = 0
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
 def review_key(wt):
     """Branch name with '/' -> '__', or the worktree dir name when detached.
 
     A rebase stop or a bisect detaches HEAD; the branch being rebased or
     bisected is used then, so threads don't vanish mid-rebase."""
-    b = gitx.current_branch(wt) or _paused_branch(wt)
+    b = gitx.current_branch(wt) or paused_branch(wt)
     if b:
         return b.replace("/", "__")
     return os.path.basename(gitx.toplevel(wt).rstrip("/"))
 
 
-def _paused_branch(wt):
-    """Branch of an in-progress rebase/bisect in this worktree, or None."""
+def paused_branch(wt, gitdir=None):
+    """Branch of an in-progress rebase/bisect in this worktree, or None.
+    gitdir: the worktree's git dir, when the caller has it."""
+    try:
+        gitdir = gitdir or gitx.git_dir(wt)
+    except gitx.GitError:
+        return None
     for name in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"):
         try:
-            with open(gitx.git_path(wt, name), encoding="utf-8") as f:
+            with open(os.path.join(gitdir, name), encoding="utf-8") as f:
                 ref = f.read().strip()
         except (OSError, gitx.GitError):
             continue
@@ -345,6 +392,9 @@ def _paused_branch(wt):
         if name == "BISECT_START" and ref and not re.fullmatch(r"[0-9a-f]{40,64}", ref):
             return ref
     return None
+
+
+_paused_branch = paused_branch  # old name
 
 
 def archive_root():
@@ -382,36 +432,16 @@ class Store:
         self.key = key or review_key(self.wt)
         self.dir = os.path.join(self.wt, "project", "reviews", self.key)
         self.threads_dir = os.path.join(self.dir, "threads")
-        self.runs_dir = os.path.join(self.dir, "runs")
         self.archive_dir = os.path.join(archive_root(), os.path.basename(self.wt), self.key)
         self.lock_path = os.path.join(gitx.git_common_dir(self.wt), "vr.lock")
 
     # -- locking --
-    @contextlib.contextmanager
     def lock(self):
         """Exclusive flock on <git-common-dir>/vr.lock (shared by all worktrees).
 
         Reentrant within a thread: hold it around a read, a check and the
         apply calls that depend on it, so no other writer gets in between."""
-        held = _held.__dict__.setdefault("depth", {})
-        if held.get(self.lock_path):
-            held[self.lock_path] += 1
-            try:
-                yield
-            finally:
-                held[self.lock_path] -= 1
-            return
-        fd = os.open(self.lock_path, os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            held[self.lock_path] = 1
-            try:
-                yield
-            finally:
-                held[self.lock_path] = 0
-        finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-            os.close(fd)
+        return flock(self.lock_path)
 
     # -- reading --
     def _files(self, d=None):
@@ -520,8 +550,9 @@ class Store:
           event    thread, event, body?, run?
           resolve  thread, kind, commit?, body?, run?
           reopen   thread, body?
-          set      thread, fields {claude_session, claude_job_session} (None removes)
           repin    thread, anchor (fields from anchor.capture), body?, run?
+
+        run (legacy) tags a comment with a headless Claude job id; nothing sends it now.
         """
         if not isinstance(author, str) or not AUTHOR_RE.match(author):
             raise StoreError(f"bad author {author!r}")
@@ -573,16 +604,6 @@ class Store:
                     if k in anc:
                         th[k] = anc[k]
                 self._append(th, author, at, _clean_body(op.get("body")), ["repin"], op.get("run"))
-            elif name == "set":
-                fields = op.get("fields") or {}
-                bad = set(fields) - {"claude_session", "claude_job_session"}
-                if bad:
-                    raise StoreError(f"cannot set {sorted(bad)}")
-                for k, v in fields.items():
-                    if v is None:
-                        th.pop(k, None)
-                    else:
-                        th[k] = v
             else:
                 raise StoreError(f"unknown op {name!r}")
             if op.get("claude_session") and not th.get("claude_session"):
@@ -594,7 +615,7 @@ class Store:
         for e in events:
             if e not in EVENTS:
                 raise StoreError(f"unknown event {e!r}")
-        if run is not None and not re.match(r"^[\w-]+$", str(run)):
+        if run is not None and not re.match(r"^[\w-]+$", str(run)):  # legacy
             raise StoreError(f"bad run id {run!r}")
         n = max([int(c["id"][1:]) for c in th["comments"]] + [0]) + 1
         c = {"id": f"c{n}", "author": author, "at": at, "events": list(events),

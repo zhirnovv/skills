@@ -6,10 +6,11 @@
 
 import { h, put, bindTextarea, retryBtn } from './dom.js';
 import { rangeText, shortSha, fmtTime, baseName, COMPOSE_HINT } from './fmt.js';
-import { jobDone, jobActive, jobCost, COST_NOTE, jobTurns, pinOf, isUnpinned, whyNot, repinLines, KIND_LABEL, PIN_TEXT } from './model.js';
+import { pinOf, isUnpinned, whyNot, repinLines, KIND_LABEL, PIN_TEXT } from './model.js';
 import { badge, authorLabel, anchorBadge, pinBadge, elsewhereBadge } from './chips.js';
 import { menu, setMenuDisabled } from './menu.js';
 import { renderMarkdown } from './md.js';
+import { setTip, tipText } from './tooltip.js';
 import { on } from './state.js';
 
 // The reply box sizes itself in CSS where the browser can (autosize).
@@ -115,49 +116,42 @@ function nearParts(th, a, file, label) {
     rows.length ? codeBlock(rows) : null];
 }
 
-// The Ask menu's items: [label, tooltip when it applies].
-const ASK_ITEM = { answer: ['Answer', 'Reply to the thread; read-only tools'], fix: ['Fix', 'Edit the worktree (never commits)'] };
-const SEND_TIP = 'Mark for /v:review in the terminal (S)';
-
-// Rebuilds lv[name] (an element of the live area) from build() only when
-// key, what it shows, changed.
-function putIfChanged(lv, name, key, build) {
-  if (lv.keys[name] === key) return;
-  lv.keys[name] = key;
-  put(lv[name], ...build());
-}
+const SEND_TIP = 'Marks it for /v:review in the terminal';
 
 // Event chips on a comment; 'resolve' is labelled from the resolution.
-const EV = { sent: 'Sent to Claude', reopen: 'Reopened', 'ask-answer': 'Asked Claude', 'ask-fix': 'Asked Claude to fix', repin: 'Repinned', late: 'Before your reply' };
+const EV = {
+  sent: 'Sent to Claude',
+  reopen: 'Reopened',
+  repin: 'Repinned',
+  'ask-answer': 'Asked Claude', // legacy: written by the removed headless jobs
+  'ask-fix': 'Asked Claude to fix', // legacy
+  late: 'Before your reply', // legacy
+};
 
 // ---------------------------------------------------------------------------
 
-// ctx (actions.cardCtx): mode, jobFor, stopJob, act, ask, fetchFile,
-// resolve(tid, kind, {draft}), reopen(tid), op(tid, op, body, okMsg),
-// reveal(el) (scroll el into the panel's view), showSince() (the
-// 'since Claude' compare) and since() (the tree it compares from: the
-// latest Fix's snapshot, which that job's `since` names), pick(th) / whyNotPick(th) (lines selected in
-// the diff to repin to, model.repinPick) and repinTo(tid, pick).
+// ctx (actions.cardCtx): mode, act, fetchFile, resolve(tid, kind,
+// {draft}), reopen(tid), op(tid, op, body, okMsg), pick(th) /
+// whyNotPick(th) (lines selected in the diff to repin to,
+// model.repinPick) and repinTo(tid, pick).
 //
-// A card does one thing at a time: while a reply, resolve, send, repin or
-// ask is in flight (this.busy) its buttons are disabled and a second
-// request (a double click, a repeated key) is ignored.
+// A card does one thing at a time: while a reply, resolve, send or repin
+// is in flight (this.busy) its buttons are disabled and a second request
+// (a double click, a repeated key) is ignored.
 export class Card {
   constructor(tid, ctx) {
     this.tid = tid;
     this.ctx = ctx;
     this.view = 'written';
     this.place = null; // 'diff' | 'ghost' | 'panel' | 'unplaced' (files.placeThreads)
-    this.err = null; // {msg, status, canForce, mode, job}
+    this.err = null; // {msg, status}
     this.posting = null; // {body, n}: a reply on its way (sendReply)
     this.busy = false;
     this.codeSeq = 0; // renderCode calls: a load answers only the latest
-    this.lv = null; // live-job DOM, built once per job id (renderLive)
     this.el = h('div', { class: 'card', dataset: { tid } });
     this.code = h('div', { class: 'c-code' });
     this.warn = h('div', { class: 'c-pin', hidden: true });
     this.conv = h('div', { class: 'c-conv' });
-    this.live = h('div', { class: 'c-live', hidden: true });
     this.errEl = h('div', { class: 'c-err', hidden: true });
     this.box = h('textarea', {
       class: 'c-reply',
@@ -169,7 +163,7 @@ export class Card {
     bindTextarea(this.box, { submit: () => this.sendReply(), escape: () => this.box.blur() });
     this.btns = this.buildBtns();
     this.foot = h('div', { class: 'c-foot' }, this.box, this.btns);
-    this.body = h('div', { class: 'c-body' }, this.code, this.warn, this.conv, this.live, this.errEl, this.foot);
+    this.body = h('div', { class: 'c-body' }, this.code, this.warn, this.conv, this.errEl, this.foot);
     this.el.append(this.body);
     // Typing in the reply box never reaches the key commands: the key
     // layer ignores keys from text boxes (dom.editable).
@@ -182,22 +176,6 @@ export class Card {
     if (FIELD_SIZING) return;
     this.box.style.height = 'auto';
     this.box.style.height = Math.min(this.box.scrollHeight, 300) + 'px';
-  }
-
-  // Whether the live-job area shows: always for an open thread; for a
-  // resolved one while its job is on, or when that job ended no earlier
-  // than the resolution (the run resolved it, or ran on after a resolve),
-  // so the run stays where Ask Claude was clicked. It depends on state
-  // only, so an open page and a reload agree; a resolve after the run
-  // hides it.
-  get isExpanded() {
-    if (!this.th || this.th.status !== 'resolved') return true;
-    const job = this.ctx.jobFor(this.tid);
-    if (!job) return false;
-    if (jobActive(job)) return true;
-    const end = Date.parse(job.ended || job.created || '');
-    const res = Date.parse((this.th.resolution || {}).at || '');
-    return !!end && !(res > end);
   }
 
   focusReply() {
@@ -262,10 +240,9 @@ export class Card {
     this.renderErr();
   }
 
-  // What an ApiError adds to the card's error: its status, and the job a
-  // refusal waits on (server _job_check), so the error goes when it ends.
+  // What an ApiError adds to the card's error: its status.
   errExtra(e) {
-    return { status: e.status, job: (e.data && e.data.job) || null };
+    return { status: e.status };
   }
 
   // After the server is reachable again: an error that only said it was
@@ -276,8 +253,8 @@ export class Card {
 
   // A new list hands every card its thread: one that is unchanged keeps
   // its excerpt, pin row and comments as they are (a text selection, the
-  // focused button and an open menu survive); only the parts that update in
-  // place (the run, the buttons) are touched.
+  // focused button and an open menu survive); only the buttons update in
+  // place.
   update(th) {
     const sig = JSON.stringify(th);
     const changed = sig !== this.sig;
@@ -293,7 +270,6 @@ export class Card {
       this.renderWarn();
       this.renderConv();
     }
-    this.renderLive();
     this.updateBtns();
   }
 
@@ -307,8 +283,8 @@ export class Card {
   codeLabel(text, cls, extra) {
     const th = this.th;
     const seg = h('span', { class: 'seg' },
-      h('button', { class: this.view === 'written' ? 'on' : '', 'aria-pressed': String(this.view === 'written'), title: 'The code as it was when the comment was written (w)', onclick: () => this.setView('written') }, 'As written'),
-      h('button', { class: this.view === 'now' ? 'on' : '', 'aria-pressed': String(this.view === 'now'), title: 'The code as it is now, diffed against as written (w)', onclick: () => this.setView('now') }, 'Now'));
+      h('button', { class: this.view === 'written' ? 'on' : '', 'aria-pressed': String(this.view === 'written'), 'data-action': 'thread.writtenNow', dataset: { tip: 'The code as it was when the comment was written' }, onclick: () => this.setView('written') }, 'As written'),
+      h('button', { class: this.view === 'now' ? 'on' : '', 'aria-pressed': String(this.view === 'now'), 'data-action': 'thread.writtenNow', dataset: { tip: 'The code as it is now, diffed against as written' }, onclick: () => this.setView('now') }, 'Now'));
     return h('div', { class: 'mini-label' + (cls ? ' ' + cls : '') },
       h('span', null, 'Code'), seg, this.anchorChip(), h('span', { class: 'mini-what', title: text }, text), extra || null);
   }
@@ -379,8 +355,8 @@ export class Card {
   // every pin state: the reason on its own line, the buttons together
   // below it. The row above (the card's head) already shows the pin badge;
   // 'not in this diff' joins the reason here, because the row then shows
-  // the pin state instead. Outdated threads can be resolved as fixed or
-  // verified by Claude; triage asks Claude to repin or discard.
+  // the pin state instead. Outdated threads can be resolved as fixed;
+  // any unpinned one can be repinned or cleared.
   renderWarn() {
     const th = this.th;
     const p = pinOf(th);
@@ -394,23 +370,21 @@ export class Card {
     this.warn.hidden = false;
     const tid = this.tid;
     const lines = repinLines(th);
-    // [button, action (a th.can key), tooltip when it applies]: updateBtns
-    // disables each with the server's reason as its tooltip.
-    const btn = (cls, label, act, tip, onclick) => [h('button', { class: 'btn sm' + cls, onclick }, label), act, tip];
+    // [button, action (a th.can key), tooltip line when it applies]:
+    // updateBtns disables each with the server's reason as that line. Each
+    // names the key binding it shares (data-action: its tooltip's keys).
+    const btn = (cls, label, act, key, tip, onclick) => [h('button', { class: 'btn sm' + cls, 'data-action': key, onclick }, label), act, tip];
     this.pinBtns = [
-      p === 'outdated' ? btn('', 'Resolve as fixed', 'resolve', 'Resolve as fixed (sf)', () => this.ctx.resolve(tid, 'code-change')) : null,
-      lines ? btn(th.pin.repinTo ? ' primary' : '', `Repin to L${rangeText(lines)}`, 'repin', `Pin it to ${th.pin.path}:${rangeText(lines)} as the code is now (p)`,
+      p === 'outdated' ? btn('', 'Resolve as fixed', 'resolve', 'thread.resolveFixed', '', () => this.ctx.resolve(tid, 'code-change')) : null,
+      lines ? btn(th.pin.repinTo ? ' primary' : '', `Repin to L${rangeText(lines)}`, 'repin', 'thread.repin', `Pin it to ${th.pin.path}:${rangeText(lines)} as the code is now`,
         () => this.ctx.op(tid, 'repin', { lines, path: th.pin.path }, `${tid} repinned`)) : null,
-      p === 'outdated'
-        ? btn(' claude', 'Ask Claude to verify', 'verify', 'Claude checks whether the new code addresses the comment (av)', () => this.ask('verify'))
-        : btn(' claude', 'Ask Claude', 'triage', 'Claude repins it, discards it, or leaves it to you (at)', () => this.ask('triage')),
-      btn('', 'Clear', 'discard', 'Resolve as discarded: it no longer applies (dd)', () => this.ctx.resolve(tid, 'discarded')),
+      btn('', 'Clear', 'discard', 'thread.discard', 'It no longer applies', () => this.ctx.resolve(tid, 'discarded')),
     ].filter(Boolean);
     // Lines you pick: select them in the diff (the comment draft's range),
     // then this pins the thread there (updatePick keeps it current).
-    this.pickBtn = h('button', { class: 'btn sm', onclick: () => this.repinToPick() }, 'Repin to selection');
+    this.pickBtn = h('button', { class: 'btn sm', 'data-action': 'thread.repinSelection', onclick: () => this.repinToPick() }, 'Repin to selection');
     const els = this.pinBtns.map((b) => b[0]);
-    els.splice(this.pinBtns.findIndex((b) => b[1] === 'verify' || b[1] === 'triage'), 0, this.pickBtn);
+    els.splice(this.pinBtns.findIndex((b) => b[1] === 'discard'), 0, this.pickBtn);
     const c = p === 'outdated' && th.suggestCommit;
     put(this.warn,
       h('div', { class: 'c-pin-why' },
@@ -428,15 +402,15 @@ export class Card {
     const why = whyNot(this.th, 'repin');
     const pick = !why && this.ctx.pick(this.th);
     b.textContent = pick ? `Repin to ${pick.path === this.th.path ? '' : baseName(pick.path) + ':'}L${rangeText(pick.lines)}` : 'Repin to selection';
-    b.title = pick ? `Pin it to the lines selected in the diff: ${pick.path}:${rangeText(pick.lines)}`
-      : why || `${this.ctx.whyNotPick(this.th)} (Drag across line numbers, or V then p.)`;
+    setTip(b, pick ? `The lines selected in the diff: ${pick.path}:${rangeText(pick.lines)}`
+      : why || `${this.ctx.whyNotPick(this.th)} (Drag across line numbers, or select them with the visual keys.)`);
     b.classList.toggle('primary', !!pick);
     b.setAttribute('aria-disabled', String(!pick));
   }
 
   repinToPick() {
     const pick = !whyNot(this.th, 'repin') && this.ctx.pick(this.th);
-    if (!pick) return this.setErr(this.pickBtn.title);
+    if (!pick) return this.setErr(tipText(this.pickBtn));
     return this.ctx.repinTo(this.tid, pick);
   }
 
@@ -463,122 +437,10 @@ export class Card {
             authorLabel(c.author),
             h('span', { class: 'muted small', title: c.at }, fmtTime(c.at)),
             ev,
-            c.run ? badge(c.run, 'neutral', { mono: true }) : null),
+            c.run ? badge(c.run, 'neutral', { mono: true }) : null), // legacy: a headless job's run id
           body ? h('div', { class: 'md' }, renderMarkdown(body)) : null);
       }),
     );
-  }
-
-  // The live job area: built once per job id, then updated in place, so the
-  // Stop button keeps receiving clicks and the stream keeps its scroll and
-  // selection while deltas arrive every ~150 ms.
-  renderLive() {
-    const job = this.th ? this.ctx.jobFor(this.tid) : null;
-    // A refusal that held while a run was on ('reply when the run ends')
-    // no longer does once it ends.
-    if (this.err && this.err.job && !(job && job.id === this.err.job && jobActive(job))) this.setErr(null);
-    if (!job || !this.isExpanded) {
-      if (this.lv) put(this.live);
-      this.lv = null;
-      this.live.hidden = true;
-      return;
-    }
-    this.live.hidden = false;
-    if (!this.lv || this.lv.id !== job.id) this.buildLive(job);
-    const lv = this.lv;
-    const done = jobDone(job);
-    const stopped = job.state === 'stopped';
-    const failed = job.state === 'failed';
-    // A stop with no error is the user's; the runner's (timeout, shutdown)
-    // says why in job.error.
-    const st = stopped ? (job.error ? 'stopped' : 'stopped by you')
-      : !done && job.stopping ? 'stopping…' : job.state || 'queued';
-    lv.badge.textContent = `${job.mode || 'answer'} · ${st}`;
-    lv.badge.className = 'badge tone-' + (!done ? 'claude' : stopped ? 'warning' : failed ? 'danger' : 'success');
-    const meta = [jobCost(job), jobTurns(job)].filter(Boolean).join(' · ');
-    lv.meta.textContent = meta;
-    lv.meta.title = jobCost(job) ? COST_NOTE : '';
-    lv.meta.hidden = !meta;
-    lv.spin.hidden = done;
-    lv.stop.hidden = done;
-    lv.stop.disabled = !!job.stopping;
-    // Tools ({label, denied}, model.toolChip): append the new ones; rebuild
-    // when the list was replaced or a chip turned denied. A denied call's
-    // chip is red, and the list under the stream names each denial.
-    const tools = job._tools || [];
-    const sig = tools.map((t) => (t.denied ? '!' : ' ') + t.label).join('\n');
-    const grew = !lv.toolSig || sig === lv.toolSig || sig.startsWith(lv.toolSig + '\n');
-    if (!grew) put(lv.tools);
-    for (const t of tools.slice(grew ? lv.ntools : -12)) {
-      lv.tools.appendChild(badge(t.label, t.denied ? 'danger' : 'neutral',
-        { mono: true, cut: true, title: t.denied ? `Denied by the permission rules: ${t.label}` : t.label }));
-    }
-    while (lv.tools.children.length > 12) lv.tools.firstChild.remove();
-    lv.ntools = tools.length;
-    lv.toolSig = sig;
-    lv.tools.hidden = !tools.length;
-    // Stream: append the delta when the text grew, else replace it; follow
-    // the end only when the reader is already there. A finished run's reply
-    // is in the thread; a stopped or failed one keeps what it wrote, muted.
-    const partial = done && (stopped || failed);
-    const text = done && !partial ? '' : job._stream || job.text || '';
-    const s = lv.stream;
-    s.classList.toggle('muted', partial);
-    s.title = partial ? 'What Claude wrote before the run ended (not posted)' : '';
-    if (text !== lv.text) {
-      const atEnd = s.scrollTop + s.clientHeight >= s.scrollHeight - 4;
-      const top = s.scrollTop;
-      if (lv.text && text.startsWith(lv.text)) s.appendChild(document.createTextNode(text.slice(lv.text.length)));
-      else s.textContent = text;
-      lv.text = text;
-      s.scrollTop = atEnd ? s.scrollHeight : top;
-    }
-    s.hidden = !text;
-    lv.unverified.hidden = !(done && !stopped && !failed && job.mode === 'fix' && (!job.action || job.action === 'edit'));
-    // A finished Fix names the files it changed (a stopped or failed one's
-    // error already does) and links to the compare since its snapshot. The
-    // server keeps only the latest Fix's snapshot (S.since): an earlier
-    // Fix's card lists its files without the link, which would show
-    // another run's edits.
-    const edited = done && !partial && job.mode === 'fix' ? (job.edited || []).map(String) : [];
-    const own = !!job.since && job.since === this.ctx.since();
-    putIfChanged(lv, 'edited', edited.join('\n') + own, () => [edited.length ? h('span', null, `Edited ${edited.length === 1 ? '' : edited.length + ' files: '}`) : null,
-      ...edited.map((p, i) => [i ? ', ' : '', h('code', null, p)]),
-      edited.length && own ? h('button', { class: 'btn sm ghost', title: 'Compare the worktree with the snapshot taken before this Fix', onclick: () => this.ctx.showSince() }, 'Show since Claude') : null]);
-    lv.edited.hidden = !edited.length;
-    // runner.py words each denial ('Bash: rm -rf /tmp/x'); list them all.
-    const denials = (job.denials || []).map(String);
-    putIfChanged(lv, 'denials', denials.join('\n'), () => [denials.length ? h('div', null, `Permission denied (${denials.length}):`) : null,
-      ...denials.map((d) => h('div', null, h('code', null, d)))]);
-    lv.denials.hidden = !denials.length;
-    // An error shows whatever the state (a timeout is 'stopped' with an error).
-    const err = job.error;
-    lv.errTail.textContent = err ? String(err).slice(-1200) : '';
-    lv.errTail.hidden = !err;
-  }
-
-  buildLive(job) {
-    const lv = {
-      id: job.id,
-      badge: badge(''),
-      meta: h('span', { class: 'badge tone-neutral badge--mono', hidden: true }),
-      spin: h('span', { class: 'spinner' }),
-      stop: h('button', { class: 'btn sm danger', onclick: () => this.ctx.stopJob(job.id) }, 'Stop'),
-      tools: h('div', { class: 'tools', hidden: true }),
-      stream: h('div', { class: 'stream', hidden: true }),
-      unverified: h('div', { class: 'unverified', hidden: true }, 'unverified: run ed:check'),
-      edited: h('div', { class: 'edited muted small', hidden: true }),
-      denials: h('div', { class: 'muted small', hidden: true }),
-      errTail: h('pre', { class: 'err-tail', hidden: true }),
-      ntools: 0,
-      toolSig: '',
-      text: '',
-      keys: {},
-    };
-    put(this.live,
-      h('div', { class: 'live-h' }, authorLabel('claude'), lv.badge, lv.meta, lv.spin, h('span', { class: 'grow' }), lv.stop),
-      lv.tools, lv.stream, lv.unverified, lv.edited, lv.denials, lv.errTail);
-    this.lv = lv;
   }
 
   renderErr() {
@@ -591,7 +453,6 @@ export class Card {
     this.errEl.hidden = false;
     put(this.errEl,
       h('span', null, e.msg),
-      e.canForce ? h('button', { class: 'btn sm danger', title: 'Run Fix on top of the edits Claude did not make', disabled: this.busy, onclick: () => this.ask(e.mode, true) }, 'Fix anyway') : null,
       h('button', { class: 'btn sm ghost', title: 'Dismiss', disabled: this.busy, onclick: () => this.setErr(null) }, '×'),
     );
   }
@@ -599,30 +460,28 @@ export class Card {
   // The button row, built once; updateBtns only toggles what applies.
   buildBtns() {
     const tid = this.tid;
-    this.askMenu = menu('Ask Claude', ['answer', 'fix'].map((m) => [ASK_ITEM[m][0], () => this.ask(m), ASK_ITEM[m][1], m]), { cls: 'claude' });
     this.resolveMenu = menu('Resolve', [
       // From this menu only, the reply box text goes along as the closing
       // comment (the user sees it next to the menu).
-      [KIND_LABEL['code-change'], () => this.ctx.resolve(tid, 'code-change', { draft: true }), 'The code now does what was asked'],
-      [KIND_LABEL.answered, () => this.ctx.resolve(tid, 'answered', { draft: true })],
-      [KIND_LABEL.wontfix, () => this.ctx.resolve(tid, 'wontfix', { draft: true })],
-      ['No reason', () => this.ctx.resolve(tid, 'manual', { draft: true }), 'Resolve without a reason (shows as Resolved)'],
+      [KIND_LABEL['code-change'], () => this.ctx.resolve(tid, 'code-change', { draft: true }), 'The code now does what was asked', null, { 'data-action': 'thread.resolveFixed' }],
+      [KIND_LABEL.answered, () => this.ctx.resolve(tid, 'answered', { draft: true }), null, null, { 'data-action': 'thread.resolveAnswered' }],
+      [KIND_LABEL.wontfix, () => this.ctx.resolve(tid, 'wontfix', { draft: true }), null, null, { 'data-action': 'thread.resolveWontfix' }],
+      ['No reason', () => this.ctx.resolve(tid, 'manual', { draft: true }), 'Shows as Resolved', null, { 'data-action': 'thread.resolveManual' }],
     ]);
     this.sendBtn = h('button', {
-      class: 'btn sm claude',
+      class: 'btn sm claude', 'data-action': 'thread.send',
       onclick: () => this.ctx.op(tid, 'sent', {}, `Sent ${tid} to Claude`),
     }, 'Send to Claude');
-    this.reopenBtn = h('button', { class: 'btn sm', onclick: () => this.ctx.reopen(tid) }, 'Reopen');
-    this.replyBtn = h('button', { class: 'btn primary sm', onclick: () => this.sendReply() }, 'Reply');
+    this.reopenBtn = h('button', { class: 'btn sm', 'data-action': 'thread.reopen', onclick: () => this.ctx.reopen(tid) }, 'Reopen');
+    this.replyBtn = h('button', { class: 'btn primary sm', 'data-action': 'draft.send', onclick: () => this.sendReply() }, 'Reply');
     return h('div', { class: 'c-btns' },
       this.replyBtn,
-      this.askMenu, this.resolveMenu, this.sendBtn, this.reopenBtn);
+      this.resolveMenu, this.sendBtn, this.reopenBtn);
   }
 
   // The only writer of the buttons' disabled state: off while a request
   // is in flight (busy), else each by its action's th.can (model.whyNot),
-  // the reason as its tooltip. The Ask menu waits for a run on the thread
-  // as a whole; its items say why each doesn't apply.
+  // the reason as its tooltip.
   updateBtns() {
     const th = this.th;
     this.foot.hidden = !!th.broken;
@@ -631,26 +490,19 @@ export class Card {
     const set = (el, act, tip) => {
       const why = whyNot(th, act);
       el.disabled = this.busy || !!why;
-      el.title = why || tip;
+      setTip(el, why || tip);
       return why;
     };
-    const j = this.ctx.jobFor(this.tid);
-    const job = j && jobActive(j);
     const open = th.status === 'open';
-    // Ask and Resolve on a resolved thread: reopen first (the server refuses them too).
-    for (const m of [this.askMenu, this.resolveMenu]) {
-      m.hidden = !open;
-      if (!open && m.open) m.open = false;
-    }
-    setMenuDisabled(this.askMenu, this.busy || !!job);
-    for (const m of ['answer', 'fix']) set(this.askMenu.querySelector(`[data-key="${m}"]`), m, ASK_ITEM[m][1]);
-    this.askMenu.querySelector('[data-key="fix"]').hidden = th.intent === 'question';
+    // Resolve on a resolved thread: reopen first (the server refuses it too).
+    this.resolveMenu.hidden = !open;
+    if (!open && this.resolveMenu.open) this.resolveMenu.open = false;
     const noResolve = whyNot(th, 'resolve');
     setMenuDisabled(this.resolveMenu, this.busy || !!noResolve);
-    this.resolveMenu.title = open ? noResolve : '';
+    setTip(this.resolveMenu, open ? noResolve : '');
     set(this.replyBtn, 'reply', '');
-    // Send shows where it applies, and while a run holds it up.
-    this.sendBtn.hidden = !!set(this.sendBtn, 'send', SEND_TIP) && !job;
+    // Send shows where it applies.
+    this.sendBtn.hidden = !!set(this.sendBtn, 'send', SEND_TIP);
     this.reopenBtn.hidden = open;
     this.reopenBtn.disabled = this.busy;
     for (const [el, act, tip] of this.pinBtns || []) set(el, act, tip);
@@ -691,25 +543,5 @@ export class Card {
       this.autosize();
     }
     return ok;
-  }
-
-  // Ask Claude: true when the job was queued, false when the server
-  // refused it (the error, and for the dirty-file guard a 'Fix anyway',
-  // show in the card, scrolled into view), null when ignored.
-  ask(mode, force) {
-    return this.run(async () => {
-      try {
-        this.setErr(null);
-        await this.ctx.ask(this.tid, mode, !!force);
-        return true;
-      } catch (e) {
-        // The dirty-file guard (the one refusal the server marks `force`):
-        // offer an inline override for Fix.
-        const canForce = !!(e.data && e.data.force) && !force;
-        this.setErr(e.message, { ...this.errExtra(e), canForce, mode });
-        if (this.el.isConnected) this.ctx.reveal(this.errEl);
-        return false;
-      }
-    });
   }
 }

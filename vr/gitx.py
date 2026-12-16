@@ -4,13 +4,18 @@ Every call runs `git` with GIT_OPTIONAL_LOCKS=0 so read-only commands never
 refresh (rewrite) the real index. Nothing here changes a worktree's index,
 HEAD or refs; snapshot() works on a temp copy of the index.
 """
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
+from collections import OrderedDict
 
-DEFAULT_BASE = "ed/develop"
+# Branch names tried (on the base remote, then locally) when its HEAD names nothing.
+BASE_BRANCHES = ("main", "master")
 WORKTREE = "worktree"  # pseudo-rev: the snapshot() tree of the working tree
 
 _BASE_ENV = {
@@ -32,8 +37,10 @@ class GitError(Exception):
         self.stderr = stderr
 
 
-def run(wt, args, *, env=None, input=None, check=True, text=True):
-    """Run `git args` in wt; return stdout (str, or bytes when text=False)."""
+def run(wt, args, *, env=None, input=None, check=True, text=True, errors="replace"):
+    """Run `git args` in wt; return stdout (str, or bytes when text=False).
+    errors: how undecodable bytes are decoded ("surrogateescape" keeps
+    them, for text that is hashed)."""
     e = dict(os.environ)
     e.update(_BASE_ENV)
     if env:
@@ -41,9 +48,12 @@ def run(wt, args, *, env=None, input=None, check=True, text=True):
     p = subprocess.run(["git", *_CFG, *args], cwd=wt, env=e, input=input,
                        capture_output=True, text=False)
     if check and p.returncode != 0:
-        raise GitError(args, p.returncode, p.stderr.decode("utf-8", "replace"))
+        err = p.stderr.decode("utf-8", "replace")
+        if "not a git repository" in err:
+            _COMMON.pop(os.path.realpath(wt), None)  # the path is no repo now
+        raise GitError(args, p.returncode, err)
     out = p.stdout
-    return out.decode("utf-8", "replace") if text else out
+    return out.decode("utf-8", errors) if text else out
 
 
 def ok(wt, args):
@@ -62,10 +72,49 @@ def toplevel(wt):
     return run(wt, ["rev-parse", "--show-toplevel"]).strip()
 
 
+# realpath(wt) -> (sig, common dir, git dir), sig being the stat of
+# wt/.git (a repo re-created at the path has another); dropped when a git
+# call there says it is not a repository.
+_COMMON = {}
+
+
+def _git_sig(wt):
+    try:
+        st = os.stat(os.path.join(wt, ".git"))
+        return (st.st_ino, st.st_mtime_ns)
+    except OSError:
+        return None
+
+
+def _dirs(wt):
+    key = os.path.realpath(wt)
+    sig = _git_sig(wt)
+    hit = _COMMON.get(key)
+    if hit is None or hit[0] != sig:
+        out = run(wt, ["rev-parse", "--git-common-dir", "--absolute-git-dir"]).splitlines()
+        hit = (sig, os.path.abspath(os.path.join(wt, out[0].strip())), out[1].strip())
+        if len(_COMMON) > 256:
+            _COMMON.clear()
+        _COMMON[key] = hit
+    return hit[1:]
+
+
 def git_common_dir(wt):
-    """Absolute git common dir (shared by all worktrees of a repo)."""
-    d = run(wt, ["rev-parse", "--git-common-dir"]).strip()
-    return os.path.abspath(os.path.join(wt, d))
+    """Absolute git common dir (shared by all worktrees of a repo). Cached
+    per worktree path, checked by a stat of wt/.git (no git call); the
+    entry is dropped when a git call there says it is not a repository."""
+    return _dirs(wt)[0]
+
+
+def main_worktree(wt):
+    """The main worktree of the repo wt belongs to (for a bare repo, its git dir)."""
+    d = git_common_dir(wt)
+    return os.path.realpath(os.path.dirname(d) if os.path.basename(d) == ".git" else d)
+
+
+def git_dir(wt):
+    """Absolute per-worktree git dir (cached like git_common_dir)."""
+    return _dirs(wt)[1]
 
 
 def git_path(wt, name):
@@ -78,15 +127,17 @@ def git_path(wt, name):
 # half way, in the order repo_state checks them.
 _PAUSED = (("rebase-merge", "rebase"), ("rebase-apply/rebasing", "rebase"),
            ("rebase-apply/applying", "am"), ("MERGE_HEAD", "merge"),
-           ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"))
+           ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"),
+           ("BISECT_START", "bisect"))
 
 
 def repo_state(wt):
     """The operation stopped half way in wt, or None:
-    {op: 'rebase'|'am'|'merge'|'cherry-pick'|'revert'|'conflict', branch,
-    unmerged: [paths]}. branch is the branch a rebase is rewriting (HEAD
-    is detached meanwhile), else None; 'conflict' is unmerged index
-    entries with no operation file (e.g. a conflicted `git stash pop`)."""
+    {op: 'rebase'|'am'|'merge'|'cherry-pick'|'revert'|'bisect'|'conflict',
+    branch, unmerged: [paths]}. branch is the branch a rebase is rewriting
+    or a bisect started from (HEAD is detached meanwhile), else None;
+    'conflict' is unmerged index entries with no operation file (e.g. a
+    conflicted `git stash pop`)."""
     gd = run(wt, ["rev-parse", "--absolute-git-dir"]).strip()
     op = next((word for name, word in _PAUSED if os.path.exists(os.path.join(gd, name))), None)
     toks = run(wt, ["ls-files", "-u", "-z"]).split("\0")
@@ -94,13 +145,16 @@ def repo_state(wt):
     if not op and not unmerged:
         return None
     branch = None
-    for name in ("rebase-merge/head-name", "rebase-apply/head-name"):
+    for name in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"):
         try:
             with open(os.path.join(gd, name), encoding="utf-8") as f:
                 ref = f.read().strip()
         except OSError:
             continue
-        branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
+        if ref.startswith("refs/heads/"):
+            branch = ref[len("refs/heads/"):]
+        elif name == "BISECT_START" and ref and not re.fullmatch(r"[0-9a-f]{40,64}", ref):
+            branch = ref  # bisect records the branch name bare, or a sha when detached
         break
     return {"op": op or "conflict", "branch": branch, "unmerged": unmerged}
 
@@ -193,13 +247,105 @@ def exists(wt, rev):
     return ok(wt, ["cat-file", "-e", rev])
 
 
-def base_ref():
-    """The base branch ref: $VR_BASE or 'ed/develop'."""
-    return os.environ.get("VR_BASE") or DEFAULT_BASE
+_base_cache = {}  # realpath(wt) -> (monotonic time, ref)
+_base_lock = threading.Lock()
+_base_here = threading.local()  # .ref: the base this thread's request asked for
+
+
+def valid_base(ref):
+    """ref when it can name a base (no option-like or control characters,
+    at most 255 long), else ValueError. Whether it exists is merge_base's
+    business (it falls back to the root commit)."""
+    if (not isinstance(ref, str) or not ref or len(ref) > 255 or ref.startswith("-")
+            or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in ref)):
+        raise ValueError(f"bad base {ref!r}"[:120])
+    return ref
+
+
+class using_base:
+    """with using_base(ref): base_ref() is ref in this thread (None: no
+    override). The server wraps each request in one: the base is the view's."""
+
+    def __init__(self, ref):
+        self.ref = valid_base(ref) if ref else None
+
+    def __enter__(self):
+        self.prev = getattr(_base_here, "ref", None)
+        _base_here.ref = self.ref
+        return self
+
+    def __exit__(self, *exc):
+        _base_here.ref = self.prev
+
+
+def base_ref(wt=None):
+    """The base branch ref: the thread's using_base, else $VR_BASE, else the
+    base remote's default branch (its HEAD, else <remote>/main,
+    <remote>/master), else local main or master, else 'main'. Detection is
+    cached per worktree for 5 seconds."""
+    here = getattr(_base_here, "ref", None)
+    if here:
+        return here
+    env = os.environ.get("VR_BASE")
+    if env:
+        return env
+    if wt is None:
+        return BASE_BRANCHES[0]
+    key = os.path.realpath(wt)
+    now = time.monotonic()
+    with _base_lock:
+        hit = _base_cache.get(key)
+        if hit and now - hit[0] < 5:
+            return hit[1]
+    ref = _detect_base(wt)
+    with _base_lock:
+        _base_cache[key] = (now, ref)
+    return ref
+
+
+def branch_refs(wt, limit=500):
+    """Local and remote-tracking branch names (short), most recently
+    committed first; remote HEAD symrefs left out."""
+    out = run(wt, ["for-each-ref", "--sort=-committerdate", f"--count={limit}",
+                   "--format=%(refname:short)%09%(symref)", "refs/heads", "refs/remotes"])
+    names = []
+    for ln in out.splitlines():
+        name, _, sym = ln.partition("\t")
+        if name and not sym:
+            names.append(name)
+    return names
+
+
+def base_remote(wt):
+    """The remote the default base comes from: origin when there is one,
+    else the first `git remote` lists; None without remotes."""
+    try:
+        remotes = run(wt, ["remote"]).split()
+    except GitError:
+        return None
+    return "origin" if "origin" in remotes else (remotes[0] if remotes else None)
+
+
+def _detect_base(wt):
+    remote = base_remote(wt)
+    cands = []
+    if remote:
+        try:
+            head = run(wt, ["symbolic-ref", "-q", "--short", f"refs/remotes/{remote}/HEAD"]).strip()
+            if head:
+                cands.append(head)
+        except GitError:
+            pass
+        cands += [f"{remote}/{b}" for b in BASE_BRANCHES]
+    cands += list(BASE_BRANCHES)
+    for c in cands:
+        if exists(wt, c + "^{commit}"):
+            return c
+    return BASE_BRANCHES[0]
 
 
 def merge_base(wt, base=None, head_rev="HEAD"):
-    """Merge-base of base (default base_ref()) and head_rev.
+    """Merge-base of base (default base_ref(wt)) and head_rev.
 
     Falls back to the root commit of head_rev when base is missing or shares
     no history (base_found() tells which). Returns None when there are no
@@ -211,7 +357,7 @@ def merge_base(wt, base=None, head_rev="HEAD"):
 def merge_base_found(wt, base=None, head_rev="HEAD"):
     """(merge_base(...), base_found(...)) with one merge-base call."""
     try:
-        return run(wt, ["merge-base", base or base_ref(), head_rev]).strip(), True
+        return run(wt, ["merge-base", base or base_ref(wt), head_rev]).strip(), True
     except GitError:
         pass
     try:
@@ -224,17 +370,47 @@ def merge_base_found(wt, base=None, head_rev="HEAD"):
 def base_found(wt, base=None, head_rev="HEAD"):
     """False when merge_base() fell back to the root commit: base is not a
     known ref, or it shares no history with head_rev."""
-    return ok(wt, ["merge-base", base or base_ref(), head_rev])
+    return ok(wt, ["merge-base", base or base_ref(wt), head_rev])
 
 
 # --- snapshot --------------------------------------------------------------
+
+_SNAP_LOCK = threading.Lock()
+_SNAP = {}  # realpath(wt) -> [Event, result, error] of the call in flight
+
 
 def snapshot(wt):
     """Tree sha of the working tree, untracked files included (.gitignore applies).
 
     Copies the worktree's index to a temp file and runs `git add -A` and
     `git write-tree` against the copy; the real index is never touched.
+    Single-flight per worktree: a call made while another is running for
+    the same worktree waits for it and returns its tree.
     """
+    key = os.path.realpath(wt)
+    with _SNAP_LOCK:
+        slot = _SNAP.get(key)
+        owner = slot is None
+        if owner:
+            slot = _SNAP[key] = [threading.Event(), None, None]
+    if not owner:
+        slot[0].wait()
+        if slot[2] is not None:
+            raise slot[2]
+        return slot[1]
+    try:
+        slot[1] = _snapshot(wt)
+    except BaseException as e:
+        slot[2] = e
+        raise
+    finally:
+        with _SNAP_LOCK:
+            _SNAP.pop(key, None)
+        slot[0].set()
+    return slot[1]
+
+
+def _snapshot(wt):
     top = toplevel(wt)
     real = git_path(top, "index")
     tmpdir = tempfile.mkdtemp(prefix="vr-idx-")
@@ -388,3 +564,581 @@ def file_differs(wt, rev, path, at_rev=False):
     except OSError:
         cur = None
     return cur != at_rev
+
+
+# --- change identity (viewed history) ----------------------------------------
+#
+# A "unit" is one file's change in one commit (a merge: its remerge-diff),
+# or one file's change between two trees. Its identity is the per-file
+# patch-id of its chunk, computed with pinned diff settings so user config
+# never changes it. See DESIGN.md "Viewed" and CONTRACT.md.
+
+# Pinned diff settings for ids, so user config never changes a change's identity.
+PID_CFG = ["-c", "diff.algorithm=myers", "-c", "diff.indentHeuristic=true",
+           "-c", "diff.interHunkContext=0", "-c", "diff.suppressBlankEmpty=false",
+           "-c", "diff.renameLimit=1000",
+           "-c", "diff.relative=false", "-c", "diff.submodule=short",
+           "-c", "log.showSignature=false", "-c", "log.showRoot=true"]
+PID_DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+            "--submodule=short", "-M", "-U3", "--src-prefix=a/", "--dst-prefix=b/",
+            "-O/dev/null"]  # an empty order file: git's own order, whatever diff.orderFile says
+# Id patches only (a shown patch keeps git's abbreviations and the user's
+# attributes): full-length `index` lines and conflict labels, since
+# abbreviations grow with the repo and binary and remerge ids hash them;
+# no user attributes file (pid_env pins the worktree's .gitattributes).
+ID_CFG = [*PID_CFG, "-c", "core.abbrev=40", "-c", "core.attributesFile=/dev/null"]
+ID_DIFF = [*PID_DIFF, "--full-index"]
+BIG_BLOB = 1 << 20     # a unit with an old or new blob over this uses the blob-pair id, everywhere
+LOCKFILES = {
+    "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "npm-shrinkwrap.json",
+    "go.sum", "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock",
+    "composer.lock", "Gemfile.lock", "bun.lockb", "flake.lock",
+}
+# Pathspecs leaving every lockfile out of an id patch (both id producers
+# use the same ones, so rename pairing is the same in every view; a shown
+# patch leaves them out by literal path, server._lock_excludes, and any
+# unit touching a lockfile has a blob-pair id either way).
+LOCK_EXCLUDES = [f":(top,exclude,glob)**/{n}" for n in sorted(LOCKFILES)]
+STATUS_WORDS = {"A": "added", "M": "modified", "D": "deleted", "R": "renamed",
+                "C": "copied", "T": "type-changed", "U": "unmerged"}
+_NULL = re.compile(r"^0+$")
+
+_CLOCK = threading.Lock()   # guards the caches below
+_PATCH_IDS = OrderedDict()  # (base, target) -> [unit]
+_UNITS = {}                 # commit sha -> {aid, merge, files}
+_REVLIST = {}               # (include, exclude, limit) -> [sha] | None
+_EMPTY = {}                 # realpath(wt) -> empty tree sha
+_FLAGS = {"stable": False, "remerge": True}
+
+
+def pid_env(wt):
+    """Env for id computations: .gitattributes read from the empty tree, not
+    the worktree (git >= 2.40; older git ignores it), so every worktree
+    computes the same ids (with ID_CFG's core.attributesFile)."""
+    return {"GIT_ATTR_SOURCE": empty_tree(wt)}
+
+
+def is_lockfile(path):
+    return os.path.basename(path) in LOCKFILES
+
+
+def empty_tree(wt):
+    """Sha of the empty tree in wt's object format."""
+    key = os.path.realpath(wt)
+    t = _EMPTY.get(key)
+    if t is None:
+        t = _EMPTY[key] = run(wt, ["hash-object", "-t", "tree", "/dev/null"]).strip()
+    return t
+
+
+def aid(email, epoch):
+    """The "logical commit" identity: author email and author time, which
+    amend, rebase and cherry-pick keep. Collides (split commits, scripted
+    history), so it is only ever used together with other evidence."""
+    return hashlib.sha1(f"{(email or '').lower()}\0{epoch}".encode()).hexdigest()[:16]
+
+
+def tree_of(wt, rev):
+    """Tree sha of rev (a commit or a tree)."""
+    return run(wt, ["rev-parse", "--verify", "--quiet", rev + "^{tree}"]).strip()
+
+
+def rev_list(wt, include, exclude=(), limit=2000):
+    """Commits reachable from include and not from exclude, newest first in
+    topo order; None when there are more than limit. Cached when every rev
+    is a full sha."""
+    inc = [include] if isinstance(include, str) else list(include)
+    exc = [exclude] if isinstance(exclude, str) else list(exclude)
+    exc = [e for e in exc if e]
+    key = (tuple(inc), tuple(exc), limit)
+    cache = all(_SHA_RE.match(r or "") for r in inc + exc)
+    if cache:
+        with _CLOCK:
+            if key in _REVLIST:
+                return _REVLIST[key]
+    out = run(wt, ["rev-list", "--topo-order", f"-n{limit + 1}", *inc, *["^" + e for e in exc], "--"]).split()
+    res = None if len(out) > limit else out
+    if cache:
+        with _CLOCK:
+            if len(_REVLIST) > 1024:
+                _REVLIST.clear()
+            _REVLIST[key] = res
+    return res
+
+
+def graph(wt, base, head_rev="HEAD", limit=1000):
+    """(nodes, truncated, hidden): commits base..head_rev (head_rev alone
+    when base is falsy), newest first in topo order:
+    [{sha, short, parents, subject, body, author, date, aid, merge}] (body:
+    the message after the subject line, trailing blank lines dropped; ''
+    when none). truncated when there are more than limit; hidden is then
+    how many are left out."""
+    # -z: records end in NUL, which no message holds; the body is the last
+    # field, so a 0x1f inside it stays in it.
+    fmt = "%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%ae%x1f%at%x1f%s%x1f%b"
+    rng = f"{base}..{head_rev}" if base else head_rev
+    out = run(wt, ["log", "-z", "--topo-order", f"-n{limit + 1}", f"--format={fmt}", rng, "--"])
+    nodes = []
+    for rec in out.split("\x00"):
+        rec = rec.strip("\n")
+        if not rec:
+            continue
+        sha, sh, parents, author, date, email, at, subj, body = rec.split("\x1f", 8)
+        ps = parents.split()
+        nodes.append({"sha": sha, "short": sh, "parents": ps, "subject": subj,
+                      "body": body.strip("\n").rstrip(), "author": author, "date": date,
+                      "aid": aid(email, at), "merge": len(ps) > 1})
+    truncated = len(nodes) > limit
+    hidden = 0
+    if truncated:
+        nodes = nodes[:limit]
+        hidden = int(run(wt, ["rev-list", "--count", rng, "--"]).strip()) - limit
+    return nodes, truncated, hidden
+
+
+def refs(wt):
+    """{commit sha: [{name, kind}]} of local branches, tags (annotated ones
+    peeled) and remote branches; kind is branch, tag or remote."""
+    out = run(wt, ["for-each-ref", "--format=%(objectname)%00%(*objectname)%00%(refname)",
+                   "refs/heads", "refs/tags", "refs/remotes"])
+    res = {}
+    for line in out.splitlines():
+        parts = line.split("\0")
+        if len(parts) != 3:
+            continue
+        obj, peeled, ref = parts
+        for prefix, kind in (("refs/heads/", "branch"), ("refs/tags/", "tag"),
+                             ("refs/remotes/", "remote")):
+            if ref.startswith(prefix):
+                name = ref[len(prefix):]
+                break
+        else:
+            continue
+        if kind == "remote" and name.endswith("/HEAD"):
+            continue
+        res.setdefault(peeled or obj, []).append({"name": name, "kind": kind})
+    return res
+
+
+# -- patches -------------------------------------------------------------------
+
+def _lines(text):
+    """text split into lines that keep their "\\n" (only "\\n" ends a line)."""
+    parts = text.split("\n")
+    out = [p + "\n" for p in parts[:-1]]
+    if parts[-1]:
+        out.append(parts[-1])
+    return out
+
+
+def split_patch(text):
+    """Split a multi-file patch into per-file chunks (in order), one per
+    changed file; anything before the first `diff --git` is dropped. A type
+    change (file <-> symlink) is printed as two sections, a deletion and an
+    addition, under the same `diff --git` header line; they stay together
+    as one chunk."""
+    chunks, cur = [], []
+    for line in _lines(text):
+        if line.startswith("diff --git "):
+            if cur and line != cur[0]:
+                chunks.append("".join(cur))
+                cur = []
+            cur.append(line)
+        elif cur:
+            cur.append(line)
+    if cur:
+        chunks.append("".join(cur))
+    return chunks
+
+
+_ESC = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+
+
+def unquote(s):
+    """A path as git prints it: C-quoted ("a/x\\ty") or plain."""
+    if len(s) < 2 or not (s.startswith('"') and s.endswith('"')):
+        return s
+    body, out, i = s[1:-1], bytearray(), 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body):
+            n = body[i + 1]
+            if n in "01234567" and re.match(r"[0-7]{3}", body[i + 1:i + 4]):
+                out.append(int(body[i + 1:i + 4], 8))
+                i += 4
+                continue
+            out.append(_ESC.get(n, ord(n)))
+            i += 2
+            continue
+        out += c.encode("utf-8", "surrogateescape")
+        i += 1
+    return out.decode("utf-8", "replace")
+
+
+def _header_path(line):
+    """The new-side path of a `diff --git a/X b/Y` line."""
+    rest = line[len("diff --git "):].rstrip("\n")
+    if rest.endswith('"'):
+        # an escaped quote inside a quoted name is \", so ' "b/' starts the b side
+        j = rest.rfind(' "b/')
+        b = unquote(rest[j + 1:]) if j >= 0 else unquote(rest)
+    else:
+        n = (len(rest) - 5) // 2
+        if (len(rest) - 5) % 2 == 0 and rest[:2] == "a/" and rest[2 + n:5 + n] == " b/" \
+                and rest[2:2 + n] == rest[5 + n:]:
+            b = "b/" + rest[5 + n:]
+        else:
+            k = rest.find(" b/")
+            b = rest[k + 1:] if k >= 0 else rest
+    return b[2:] if b.startswith("b/") else b
+
+
+def chunk_path(chunk):
+    """The path a chunk is about, from its header: `+++ b/<p>`, else
+    `rename to <p>`, else the `diff --git` line's b/ side."""
+    lines = _lines(chunk)
+    for ln in lines[1:]:
+        if ln.startswith(("@@", "Binary files", "GIT binary patch", "diff --git ")):
+            break
+        ln = ln.rstrip("\n")
+        if ln.startswith("+++ "):
+            p = ln[4:]
+            if p.endswith("\t"):
+                p = p[:-1]
+            if p != "/dev/null":
+                p = unquote(p)
+                return p[2:] if p.startswith("b/") else p
+        elif ln.startswith("rename to "):
+            return unquote(ln[len("rename to "):])
+    return _header_path(lines[0]) if lines else ""
+
+
+_HUNK_HDR = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+_CORE_HEAD = ("diff --git ", "old mode ", "new mode ", "new file mode ", "deleted file mode ",
+              "rename from ", "rename to ", "copy from ", "copy to ", "--- ", "+++ ")
+
+
+def core_id(chunk):
+    """sha1 over a chunk's file headers (diff --git, modes, renames, ---/+++)
+    and its +, - and \\ body lines; index, similarity, @@ and context lines
+    are left out, so a rebase that only moved the context keeps it. None
+    when the chunk has no +/- line (binary, mode-only, rename-only, empty)."""
+    h = hashlib.sha1()
+    body = False
+    old = new = 0
+    for ln in _lines(chunk):
+        if old > 0 or new > 0:
+            c = ln[:1]
+            if c == " ":
+                old -= 1
+                new -= 1
+            elif c == "-":
+                old -= 1
+                body = True
+                h.update(ln.encode("utf-8", "surrogateescape"))
+            elif c == "+":
+                new -= 1
+                body = True
+                h.update(ln.encode("utf-8", "surrogateescape"))
+            elif c == "\\":
+                h.update(ln.encode("utf-8", "surrogateescape"))
+            else:  # malformed: back to headers
+                old = new = 0
+            continue
+        m = _HUNK_HDR.match(ln)
+        if m:
+            old = int(m.group(1)) if m.group(1) is not None else 1
+            new = int(m.group(2)) if m.group(2) is not None else 1
+        elif ln.startswith("\\"):
+            h.update(ln.encode("utf-8", "surrogateescape"))
+        elif ln.startswith(_CORE_HEAD):
+            h.update(ln.encode("utf-8", "surrogateescape"))
+    return h.hexdigest() if body else None
+
+
+def _raw_entries(toks, i):
+    """Parse raw entries from NUL tokens starting at i (a token that does
+    not start with ':' ends them). Returns (entries, next i)."""
+    res = []
+    while i < len(toks):
+        t = toks[i].lstrip("\n")
+        if not t.startswith(":"):
+            break
+        f = t[1:].split(" ")
+        if len(f) < 5:
+            break
+        code = f[4][:1]
+        if code in "RC":
+            old, new = toks[i + 1], toks[i + 2]
+            i += 3
+        else:
+            old = new = toks[i + 1]
+            i += 2
+        res.append({"status": code, "path": new, "oldPath": old, "oldMode": f[0],
+                    "newMode": f[1], "oldBlob": f[2], "newBlob": f[3]})
+    return res, i
+
+
+def _raw_z(text):
+    """Entries of `diff -z --raw --no-abbrev`: [{status (letter), path,
+    oldPath (== path unless renamed/copied), oldMode, newMode, oldBlob, newBlob}]."""
+    return _raw_entries(text.split("\0"), 0)[0]
+
+
+def diff_raw(wt, base, target):
+    """Changed files base..target (-M, pinned settings) as _raw_z entries."""
+    return _raw_z(run(wt, [*PID_CFG, "diff", "-z", "--raw", "--no-abbrev", "-M",
+                           "--no-relative", "-O/dev/null", base, target, "--"]))
+
+
+def blob_sizes(wt, shas):
+    """{blob sha: size} of the given blobs (one cat-file call; null shas
+    and missing objects, e.g. submodule commits, are left out)."""
+    want = sorted({s for s in shas if s and not _NULL.match(s)})
+    if not want:
+        return {}
+    out = run(wt, ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+              input="".join(s + "\n" for s in want).encode())
+    res = {}
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) == 3 and f[1] == "blob":
+            res[f[0]] = int(f[2])
+    return res
+
+
+def _is_big(e, sizes):
+    return max(sizes.get(e["oldBlob"], 0), sizes.get(e["newBlob"], 0)) > BIG_BLOB
+
+
+def _blob_only(e, sizes):
+    """Units whose id is the blob-pair id in every producer."""
+    return is_lockfile(e["path"]) or is_lockfile(e["oldPath"]) or _is_big(e, sizes)
+
+
+def _big_excludes(entries, sizes):
+    """Pathspecs leaving big units out of an id patch (their old path too,
+    when no other entry uses it)."""
+    paths = {e["path"] for e in entries}
+    out = []
+    for e in entries:
+        if _is_big(e, sizes):
+            out.append(":(top,exclude,literal)" + e["path"])
+            if e["oldPath"] != e["path"] and e["oldPath"] not in paths:
+                out.append(":(top,exclude,literal)" + e["oldPath"])
+    return out
+
+
+def blob_pair_id(e):
+    """The id of a unit identified by its blobs (lockfiles, big blobs, and
+    any unit patch-id could not name)."""
+    s = "\0".join((e["status"], e["oldPath"], e["path"], e["oldMode"], e["newMode"],
+                   e["oldBlob"], e["newBlob"]))
+    return "b:" + hashlib.sha1(s.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def pair_chunks(entries, chunks):
+    """[(entry, chunk | None)]: each chunk paired with its raw entry by the
+    path parsed from its header, never by order. A chunk with no entry is
+    dropped (remerge header-only chunks); an entry with no chunk gets None."""
+    by = {}
+    for ch in chunks:
+        # a chunk decoded with surrogateescape (id patches) names a
+        # non-UTF-8 path as raw entries decode it (replace)
+        p = chunk_path(ch).encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+        by.setdefault(p, ch)
+    return [(e, by.get(e["path"])) for e in entries]
+
+
+def patch_id_list(wt, chunks):
+    """[pid | None] per chunk, from one `git patch-id --verbatim` call (a
+    synthetic `commit <n>` line before each chunk makes it one id per file)."""
+    if not chunks:
+        return []
+    data = "".join(f"commit {i:040x}\n{ch}" + ("" if ch.endswith("\n") else "\n")
+                   for i, ch in enumerate(chunks)).encode("utf-8", "surrogateescape")
+    pids = [None] * len(chunks)
+    out = None
+    if not _FLAGS["stable"]:
+        try:
+            out = run(wt, ["patch-id", "--verbatim"], input=data)
+        except GitError:
+            _FLAGS["stable"] = True  # git < 2.39
+    if out is None:
+        out = run(wt, ["patch-id", "--stable"], input=data)
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) == 2:
+            try:
+                idx = int(f[1], 16)
+            except ValueError:
+                continue
+            if 0 <= idx < len(pids):
+                pids[idx] = f[0]
+    return pids
+
+
+def _unit(e, pid, core):
+    return {"path": e["path"], "oldPath": e["oldPath"],
+            "status": STATUS_WORDS.get(e["status"], e["status"]), "pid": pid, "core": core}
+
+
+def assign_ids(wt, groups, sizes):
+    """groups: [[(entry, chunk|None)]] -> [[unit]] with one patch-id call
+    over every chunk that gets a patch-id. Blob-only units (lockfiles, big
+    blobs) and units with no chunk or no printed id get blob_pair_id."""
+    need = []
+    for g in groups:
+        for e, ch in g:
+            if ch is not None and not _blob_only(e, sizes):
+                need.append(ch)
+    pids = iter(patch_id_list(wt, need))
+    res = []
+    for g in groups:
+        units = []
+        for e, ch in g:
+            pid = core = None
+            if ch is not None and not _blob_only(e, sizes):
+                pid = next(pids)
+                if pid:
+                    core = core_id(ch)
+            units.append(_unit(e, pid or blob_pair_id(e), core if pid else None))
+        res.append(units)
+    return res
+
+
+def patch_ids(wt, base, target):
+    """Per-file ids of base..target (resolved shas; a snapshot is a tree
+    sha): [{path, oldPath, status, pid, core}]. Cached (LRU 512)."""
+    key = (base, target)
+    with _CLOCK:
+        if key in _PATCH_IDS:
+            _PATCH_IDS.move_to_end(key)
+            return [dict(u) for u in _PATCH_IDS[key]]
+    entries = diff_raw(wt, base, target)
+    units = []
+    if entries:
+        sizes = blob_sizes(wt, [s for e in entries for s in (e["oldBlob"], e["newBlob"])])
+        patch = run(wt, [*ID_CFG, "diff", *ID_DIFF, base, target, "--", ":/",
+                         *LOCK_EXCLUDES, *_big_excludes(entries, sizes)],
+                    env=pid_env(wt), errors="surrogateescape")
+        units = assign_ids(wt, [pair_chunks(entries, split_patch(patch))], sizes)[0]
+    with _CLOCK:
+        _PATCH_IDS[key] = units
+        while len(_PATCH_IDS) > 512:
+            _PATCH_IDS.popitem(last=False)
+    return [dict(u) for u in units]
+
+
+_COMMIT_LINE = re.compile(r"^commit ([0-9a-f]{40,64})$", re.M)
+_BATCH = 200
+_BATCH_BYTES = 32 << 20
+
+
+def commit_units(wt, shas):
+    """{sha: {aid, merge, files: [{path, oldPath, status, pid, core}] | None}}
+    for each commit: a non-merge against its parent (a root against the
+    empty tree), a merge as its remerge-diff (what was resolved by hand; a
+    clean merge has none). files is None (unknown) for an octopus merge,
+    and for every merge when git has no remerge-diff (< 2.36). Cached per
+    sha; only uncached commits are computed, in batches."""
+    shas = list(dict.fromkeys(shas))
+    with _CLOCK:
+        todo = [s for s in shas if s not in _UNITS]
+    for i in range(0, len(todo), _BATCH):
+        _units_batch(wt, todo[i:i + _BATCH])
+    with _CLOCK:
+        return {s: _UNITS[s] for s in shas if s in _UNITS}
+
+
+def _units_raw(wt, batch, merges):
+    fmt = "--format=commit %H%x1f%P%x1f%ae%x1f%at"
+    out = run(wt, [*ID_CFG, "log", "--stdin", "--no-walk=unsorted", fmt, "-z", "--raw",
+                   "--no-abbrev", "-M", "--no-relative", "-O/dev/null", f"--diff-merges={merges}"],
+              input="".join(s + "\n" for s in batch).encode(),
+              env=pid_env(wt))  # a remerge reads merge attributes too
+    toks = out.split("\0")
+    info, i = {}, 0
+    while i < len(toks):
+        t = toks[i].lstrip("\n")
+        if not t.startswith("commit ") and "\ncommit " in t:
+            # a warning printed before the commit line ("Skipping
+            # remerge-diff for octopus merges")
+            t = t[t.rindex("\ncommit ") + 1:]
+        if not t.startswith("commit "):
+            i += 1  # empty tokens, and anything unexpected
+            continue
+        f = t[len("commit "):].split("\x1f")
+        i += 1
+        entries, i = _raw_entries(toks, i)
+        if len(f) == 4:
+            info[f[0]] = {"parents": f[1].split(), "aid": aid(f[2], f[3]), "entries": entries}
+    return info
+
+
+def _units_batch(wt, batch):
+    merges = "remerge" if _FLAGS["remerge"] else "off"
+    try:
+        info = _units_raw(wt, batch, merges)
+    except GitError as e:
+        if merges != "remerge" or "diff-merges" not in e.stderr and "remerge" not in e.stderr:
+            raise
+        _FLAGS["remerge"] = False  # git < 2.36: merges become unknown
+        merges = "off"
+        info = _units_raw(wt, batch, merges)
+    res = {}
+    todo = []
+    for s in batch:
+        c = info.get(s)
+        if c is None:  # not printed (not expected): look the commit up on its own
+            f = run(wt, ["log", "-1", "--format=%P%x1f%ae%x1f%at", s, "--"]).strip().split("\x1f")
+            c = {"parents": f[0].split(), "aid": aid(f[1], f[2]), "entries": []}
+        merge = len(c["parents"]) > 1
+        unknown = len(c["parents"]) > 2 or (merge and merges != "remerge")
+        res[s] = {"aid": c["aid"], "merge": merge, "files": None if unknown else []}
+        if not unknown and c["entries"]:
+            todo.append((s, c["entries"]))
+    sizes = blob_sizes(wt, [b for _, es in todo for e in es for b in (e["oldBlob"], e["newBlob"])])
+    # Commits with a big unit get a call each, with those paths excluded;
+    # the rest share calls bounded by an estimated patch size.
+    groups, cur, cur_bytes = [], [], 0
+    for s, es in todo:
+        if any(_is_big(e, sizes) for e in es):
+            groups.append(([s], _big_excludes(es, sizes)))
+            continue
+        est = sum(max(sizes.get(e["oldBlob"], 0), sizes.get(e["newBlob"], 0)) for e in es)
+        if cur and cur_bytes + est > _BATCH_BYTES:
+            groups.append((cur, []))
+            cur, cur_bytes = [], 0
+        cur.append(s)
+        cur_bytes += est
+    if cur:
+        groups.append((cur, []))
+    texts = {}
+    for shas, excl in groups:
+        out = run(wt, [*ID_CFG, "log", "--stdin", "--no-walk=unsorted", "--format=commit %H",
+                       "-p", *ID_DIFF, f"--diff-merges={merges}", "--", ":/",
+                       *LOCK_EXCLUDES, *excl],
+                  input="".join(s + "\n" for s in shas).encode(),
+                  env=pid_env(wt), errors="surrogateescape")
+        parts = _COMMIT_LINE.split(out)
+        # parts: [preamble, sha1, text1, sha2, text2, ...]; paired by sha:
+        # a commit whose every file is excluded is not printed at all.
+        for k in range(1, len(parts) - 1, 2):
+            texts[parts[k]] = parts[k + 1]
+    pairs = [pair_chunks(es, split_patch(texts.get(s, ""))) for s, es in todo]
+    for (s, _), units in zip(todo, assign_ids(wt, pairs, sizes)):
+        res[s]["files"] = units
+    with _CLOCK:
+        if len(_UNITS) + len(res) > 50000:
+            _UNITS.clear()
+        _UNITS.update(res)
+
+
+def clear_caches():
+    """Forget every cached id, unit and rev-list (tests; a changed git)."""
+    with _CLOCK:
+        _PATCH_IDS.clear()
+        _UNITS.clear()
+        _REVLIST.clear()
+    _ANCESTRY.clear()

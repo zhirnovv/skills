@@ -5,13 +5,15 @@
 import { $, clamp, copyText, paneView, LINE_H as ROW_H } from '../dom.js';
 import { lineKey, locText, dirText } from '../fmt.js';
 import { S } from '../state.js';
+import { fallbackIndex } from '../viewfilter.js';
 import { threadLoc } from '../model.js';
 import { toast } from '../toast.js';
 import { renderFile, setCollapsed, toggleFolder, setViewed, folderViewed, loadLarge, expandGaps } from '../files.js';
+import { renderTree } from '../tree.js';
 import { lineEl, shadowOf, fileLineRows, fileGaps, sideLine } from '../ranges.js';
 import { openDraft, openTopDraft, focusDraft } from '../composer.js';
 import { K, L } from './state.js';
-import { followTree, paintTree, treeButtons, treeIndex, treeTarget, withThread, reply } from './lists.js';
+import { followTree, paintTree, treeButtons, treeIndex, treeTarget, treeFallback, withThread, reply } from './lists.js';
 import { status } from './hud.js';
 
 // --- rows -------------------------------------------------------------------------
@@ -24,13 +26,17 @@ export function invalidateRows() {
   rowCache = null;
 }
 
+// Files the view filter hides have no rows, nor do folders whose files
+// it all hides.
 export function diffRows() {
   if (rowCache) return rowCache;
   const rows = [];
   for (const d of S.folders ? S.folders.values() : []) {
+    if (d.files.every((f) => f.filtered)) continue;
     rows.push({ kind: 'folder', d, key: 'd:' + d.dir });
     if (d.collapsed) continue;
     for (const f of d.files) {
+      if (f.filtered) continue;
       rows.push({ kind: 'file', f, d, key: 'f:' + f.meta.path });
       if (f.collapsed || !f.fd || f.lazyBlocked) continue;
       for (const r of fileLineRows(f)) rows.push(r);
@@ -283,8 +289,9 @@ export function fileInView() {
   const y = cr.top + dheadH() + 8;
   let last = null;
   for (const d of S.folders ? S.folders.values() : []) {
-    if (d.collapsed) continue;
+    if (d.collapsed || d.el.hidden) continue;
     for (const f of d.files) {
+      if (f.filtered) continue;
       const r = f.sec.getBoundingClientRect();
       if (r.top <= y && r.bottom > y) return f;
       if (r.top <= y) last = f;
@@ -308,6 +315,33 @@ export function repaint(scroll) {
   if (row) K.c = refOf(row);
   paint(row, scroll || null);
   status();
+}
+
+// Before the view filter hides files (files.applyViewFilter): a cursor on
+// a row about to go moves to the nearest row that stays (the next, else
+// the one before), so it never jumps to the top. hides(f): f will hide.
+export function filterFallback(hides) {
+  const rows = diffRows();
+  const keep = rows.map((r) => (r.kind === 'folder' ? r.d.files.some((f) => !hides(f)) : !hides(r.f)));
+  const i = locate(rows);
+  if (i >= 0 && !keep[i]) {
+    const j = fallbackIndex(keep, i);
+    if (j >= 0) {
+      K.c = refOf(rows[j]);
+      K.thread = null;
+      paint(rows[j], null);
+    }
+  }
+  treeFallback(hides);
+}
+
+// The element the view keeps in place while files hide or show above it
+// (files.keepAnchor): the cursor's row, when on screen and it stays.
+export function filterAnchor(stays) {
+  const row = K.c ? curRow() : null;
+  if (!row || !onScreen(row)) return null;
+  if (row.kind === 'folder' ? !row.d.files.some(stays) : !stays(row.f)) return null;
+  return targetEl(row);
 }
 
 // --- motions --------------------------------------------------------------------------
@@ -459,11 +493,14 @@ export function foldFolder(how) {
 // zM: close every folder and every file not viewed. zR: open every folder
 // and every file not viewed (viewed files stay shut). Files open without
 // rendering; the diff renders them as they come into view.
+// Files and folders the view filter hides stay as they are (and hidden).
 export function foldAll(close) {
   for (const d of S.folders ? S.folders.values() : []) {
-    if (!!d.collapsed !== close) toggleFolder(d, close);
-    for (const f of d.files) if (!f.viewed && !f.empty && !!f.collapsed !== close) setCollapsed(f, close, { render: false });
+    if (d.files.every((f) => f.filtered)) continue;
+    if (!!d.collapsed !== close || !!d.treeShut !== close) toggleFolder(d, close, { render: false });
+    for (const f of d.files) if (!f.filtered && !f.viewed && !f.empty && !!f.collapsed !== close) setCollapsed(f, close, { render: false });
   }
+  renderTree();
   invalidateRows();
   repaint('nearest');
 }
@@ -504,6 +541,10 @@ function toggleViewed(f) {
   invalidateRows();
 }
 
+// x: marking a file viewed takes it out of the inbox at once (under Inbox
+// it hides), so the cursor goes on to the next file still to read (the
+// next one after it in path order; else any next file; else it stays, or
+// falls back to the file before when its own row went). Unmarking stays.
 export function viewedAtCursor() {
   if (L.win === 'tree') {
     const it = treeTarget();
@@ -517,18 +558,13 @@ export function viewedAtCursor() {
     const btns = treeButtons();
     if (!btns.length) return;
     const here = btns.find((x) => x.dataset.k === key);
-    // As in the diff: marking viewed goes on to the next file, un-marking
-    // stays. The next one is found in the order after the toggle: sorting
-    // by viewed moves the toggled row away, and the row now at its old
-    // index is then the next one.
     const marked = it.file ? it.file.viewed : it.dir.files.every((f) => f.viewed);
     let nb = here;
     if (marked || !here) {
-      const stayed = btns[i] && btns[i].dataset.k === key;
-      const from = stayed ? i + 1 : i;
-      // The next file row, an unviewed one first (folder rows are skipped).
+      // Rows the filter hid are gone: the row now at the old index is the next one.
+      const from = here ? btns.indexOf(here) + 1 : i;
       const files = btns.slice(from).filter((x) => x.dataset.k.startsWith('f:'));
-      nb = files.find((x) => !x.classList.contains('is-viewed')) || files[0] || here || btns[clamp(i, 0, btns.length - 1)];
+      nb = (marked && (files.find((x) => !x.classList.contains('is-viewed')) || files[0])) || here || btns[clamp(i - (here ? 0 : 1), 0, btns.length - 1)];
     }
     K.treeKey = nb.dataset.k;
     K.treeIdx = btns.indexOf(nb);
@@ -544,13 +580,14 @@ export function viewedAtCursor() {
     return repaint('nearest');
   }
   const f = row.f;
-  // Marked viewed: go on to the next file, as a review does. Found before
-  // toggling, since sorting by viewed moves this file to the end.
+  // Found before toggling: the file's own row may hide.
   const rows = diffRows();
   const i = rows.findIndex((r) => r.key === 'f:' + f.meta.path);
-  const next = !f.viewed ? rows.slice(i + 1).find((r) => r.kind === 'file') : null;
+  const after = rows.slice(i + 1).filter((r) => r.kind === 'file');
+  const next = !f.viewed ? after.find((r) => !r.f.viewed) || after[0] || null : null;
+  const prev = rows.slice(0, Math.max(i, 0)).reverse().find((r) => r.kind === 'file') || null;
   toggleViewed(f);
-  setCursor(next || rows[i], { scroll: 'top' });
+  setCursor(next || (f.filtered ? prev : rows[i]) || curRow(), { scroll: 'top' });
 }
 
 export function folderViewedAtCursor() {

@@ -1,23 +1,20 @@
-// Thread and job actions that talk to the server.
+// Thread actions that talk to the server.
 
 import { get, post } from './api.js';
 import { plural } from './dom.js';
 import { S } from './state.js';
 import { toast, toastError } from './toast.js';
-import { jobFor, whyNot, whyPinsHeld, toTriage, changedToVerify, repinPick, whyNotPick, KIND_LABEL } from './model.js';
+import { whyNot, whyPinsHeld, repinPick, whyNotPick, KIND_LABEL } from './model.js';
 import { idList, locText } from './fmt.js';
 import { turnText } from './chips.js';
 import { closeDraft, draftText } from './composer.js';
-import { setCompare } from './controls.js';
 import { loadThreads } from './data.js';
-import { onJob } from './live.js';
-import { renderPanel, card, revealInPanel } from './panel.js';
+import { setTip } from './tooltip.js';
+import { renderPanel, card } from './panel.js';
 
 // What a Card may do (card.js knows nothing else of the app).
 export const cardCtx = {
   mode: () => S.mode,
-  jobFor: (tid) => jobFor(S, tid),
-  stopJob: (id) => stopJob(id),
   async act(tid, op, body) {
     // The thread acted on stays in the list even when it leaves the filter
     // (resolved under Open, replied to under My turn) until you move on.
@@ -30,21 +27,14 @@ export const cardCtx = {
     await loadThreads();
     return th;
   },
-  async ask(tid, mode, force) {
-    const job = await post(`/api/threads/${tid}/ask`, { wt: S.wt, mode, force: force || undefined });
-    if (job && job.id != null) onJob({ type: 'job', job });
-  },
   // A file's lines at rev (the card's 'now' excerpt slices its window).
   async fetchFile(rev, path) {
     const d = await get('/api/file', { wt: S.wt, rev, path });
     return d.text.replace(/\r\n?/g, '\n').split('\n');
   },
   resolve: (tid, kind, opts) => resolveThread(tid, kind, opts),
-  reveal: (el) => revealInPanel(el),
   reopen: (tid) => reopenThread(tid),
   op: (tid, op, body, okMsg) => threadOp(tid, op, body, okMsg),
-  showSince: () => setCompare('since'),
-  since: () => S.since,
   pick: (th) => repinPick(S, th),
   whyNotPick: (th) => whyNotPick(S, th),
   repinTo: (tid, pick) => repinToPick(tid, pick),
@@ -94,13 +84,6 @@ export async function threadOp(tid, op, body, okMsg, action) {
   return report(c, await c.act(op, body), okMsg, action, op);
 }
 
-// Ask Claude in mode through the thread's card (which shows a refusal in
-// view, with 'Fix anyway' for the dirty-file guard); toasts as threadOp.
-export async function askThread(tid, mode, force) {
-  const c = card(tid);
-  return report(c, await c.ask(mode, force), `Asked Claude to ${mode} ${tid}`, null, `ask Claude to ${mode}`);
-}
-
 // Why a resolve was refused when someone else resolved the thread first
 // (409): the resolution that stands, from a fresh list ('' when the
 // thread is still open, so the server's reason stands).
@@ -126,17 +109,6 @@ export async function resolveThread(tid, kind, opts) {
 
 export function reopenThread(tid) {
   return threadOp(tid, 'reopen', {}, `${tid} reopened`);
-}
-
-// The answer says it is stopping (or stopped, if it was queued): draw that
-// at once rather than wait for the stream.
-export async function stopJob(id) {
-  try {
-    const j = await post(`/api/jobs/${encodeURIComponent(id)}/stop`, { wt: S.wt });
-    if (j && j.id != null) onJob({ type: 'job', job: j });
-  } catch (e) {
-    toastError('Could not stop the job', e);
-  }
 }
 
 // --- bulk actions ---------------------------------------------------------------------
@@ -171,11 +143,11 @@ function bulk(name, why, fn) {
 }
 
 // A bulk action's button: disabled while it runs or doesn't apply, its
-// tooltip why not (else tip).
+// tooltip's line why not (else tip; tooltip.setTip).
 export function bindAction(btn, d, tip) {
   const why = d.why();
   btn.disabled = busy(d.name) || !!why;
-  btn.title = why || tip;
+  setTip(btn, why || tip);
   return btn;
 }
 
@@ -198,17 +170,11 @@ async function eachThread(list, fn, label, what) {
   if (failed.length) toastError(what, failed.join('; '));
 }
 
-// One ask job per thread.
-function askEach(list, mode, label) {
-  return eachThread(list, (t) => cardCtx.ask(t.id, mode), label, `Could not ask Claude to ${mode}`);
-}
-
 // What the bulk actions say when they find nothing to do: one style
-// (an info toast, a sentence) for Space s, Space u and Space a alike.
+// (an info toast, a sentence) for Space s and Space u alike.
 const NOTHING = {
   send: 'Nothing to send.',
-  update: 'Nothing to update: no thread needs repinning or triage.',
-  verify: 'No changed threads to verify.',
+  repin: 'Nothing to repin.',
 };
 
 // Send every thread can.send allows (the server sends each once anyway).
@@ -222,25 +188,21 @@ export const SEND = bulk('send', () => '', async () => {
   }
 });
 
-// The update: repin what needs no judgement, then one triage job per
-// orphan or lost thread left. Resolving stays a separate, later step
-// (Verify changed).
-export const UPDATE = bulk('update', pinsHeld, async () => {
-  let repinned;
+// Repin every open orphan whose code the server finds unchanged or
+// nearly (model.toRepin); nothing else is asked or resolved.
+export const REPIN = bulk('repin', pinsHeld, async () => {
   try {
-    repinned = (await post('/api/threads/repin-auto', { wt: S.wt })).repinned;
-    if (repinned.length) toast(`Repinned ${idList(repinned)}`, 'ok');
-    await loadThreads();
+    const { repinned, failed = [] } = await post('/api/threads/repin-auto', { wt: S.wt });
+    if (repinned.length || !failed.length) toast(repinned.length ? `Repinned ${idList(repinned)}` : NOTHING.repin, repinned.length ? 'ok' : '');
+    for (const f of failed) toastError(`Could not repin ${f.id}`, reasonFor(f.id, String(f.error)), { key: f.id });
   } catch (e) {
-    return toastError('Could not repin', e);
+    toastError('Could not repin', e);
   }
-  const triage = toTriage(S);
-  if (!repinned.length && !triage.length) return toast(NOTHING.update);
-  await askEach(triage, 'triage', (n) => `Asked Claude about ${plural(n, 'unpinned thread')}`);
+  await loadThreads();
 });
 
-// Clear every lost thread in one request (the server skips one with a
-// run on its way); the toast offers Reopen for each cleared.
+// Clear every lost thread in one request; the toast offers Reopen for
+// each cleared.
 export const CLEAR = bulk('clear', pinsHeld, async () => {
   try {
     const { cleared } = await post('/api/threads/clear-lost', { wt: S.wt });
@@ -258,11 +220,3 @@ async function reopenEach(ids) {
     (n) => `Reopened ${plural(n, 'thread')}`, 'Could not reopen');
   await loadThreads();
 }
-
-// One verify job per changed thread. Claude resolves those the new code
-// addresses and replies on the rest; the runner runs them one at a time.
-export const VERIFY = bulk('verify', pinsHeld, async () => {
-  const list = changedToVerify(S);
-  if (!list.length) return toast(NOTHING.verify);
-  await askEach(list, 'verify', (n) => `Asked Claude to verify ${plural(n, 'thread')}`);
-});

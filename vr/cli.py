@@ -2,8 +2,7 @@
 
 Write verbs go straight through store.Store.apply (no HTTP), so they work
 while the server is down. `serve` runs the server in the foreground; `open`
-starts it in the background and prints the URL; `ask` POSTs to the running
-server.
+starts it in the background and prints the URL.
 """
 import argparse
 import json
@@ -13,9 +12,7 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from . import anchor, gitx, pin, store
 
@@ -57,19 +54,15 @@ def default_author():
 
 
 def resolve_wt(path=None):
-    """Worktree root: path given, else the git worktree containing cwd, else ~/zen."""
-    cands = [path] if path else [os.getcwd(), os.path.expanduser("~/zen")]
-    last = None
-    for c in cands:
-        c = os.path.abspath(os.path.expanduser(c))
-        if not os.path.isdir(c):
-            last = f"{c} is not a directory"
-            continue
-        try:
-            return gitx.toplevel(c)
-        except gitx.GitError:
-            last = f"{c} is not inside a git worktree"
-    raise CliError(last or "no worktree")
+    """Worktree root: path given, else the git worktree containing cwd."""
+    c = os.path.abspath(os.path.expanduser(path or os.getcwd()))
+    if not os.path.isdir(c):
+        raise CliError(f"{c} is not a directory")
+    try:
+        return gitx.toplevel(c)
+    except gitx.GitError:
+        hint = "" if path else "; cd into one or pass --wt PATH"
+        raise CliError(f"{c} is not inside a git worktree{hint}") from None
 
 
 def norm_tid(tid):
@@ -156,15 +149,16 @@ def write_pidfile(pid, port, host, repo=None):
         {"pid": pid, "port": port, "host": host, "repo": repo, "started": store.now_iso()}) + "\n")
 
 
-def serve_repo():
-    """The repo a server started from this environment serves: $VR_REPO or ~/zen."""
-    return os.path.realpath(os.environ.get("VR_REPO") or os.path.expanduser("~/zen"))
+def serve_repo(wt=None):
+    """The repo a server started from this environment serves: $VR_REPO,
+    else the repo of wt (default: the worktree containing cwd)."""
+    env = os.environ.get("VR_REPO")
+    return os.path.realpath(env) if env else repo_of(resolve_wt(wt))
 
 
 def repo_of(wt):
     """Main worktree of the repo wt belongs to (what the server's VR_REPO must be)."""
-    d = gitx.git_common_dir(wt)
-    return os.path.realpath(os.path.dirname(d) if os.path.basename(d) == ".git" else d)
+    return gitx.main_worktree(wt)
 
 
 def remove_pidfile(pid=None):
@@ -197,12 +191,10 @@ def port_open(port, host="127.0.0.1", timeout=0.3):
         return False
 
 
-def page_url(port, wt=None):
-    host = os.environ.get("VERSE_HOSTNAME") or "localhost"
-    u = f"http://{host}:{port}/"
-    if wt:
-        u += "?wt=" + urllib.parse.quote(wt, safe="/")
-    return u
+def page_url(port, wt=None, base=None):
+    u = f"http://localhost:{port}/"
+    q = [f"{k}={urllib.parse.quote(v, safe='/')}" for k, v in (("wt", wt), ("base", base)) if v]
+    return u + ("?" + "&".join(q) if q else "")
 
 
 def _serve_argv(host, port):
@@ -281,15 +273,6 @@ def emit(args, data, text):
         print(text)
 
 
-def _first_line(th):
-    cs = th.get("comments") or []
-    for c in cs:
-        if c.get("body"):
-            line = c["body"].split("\n", 1)[0]
-            return line if len(line) <= 70 else line[:67] + "..."
-    return ""
-
-
 def _where(th):
     ln = th.get("lines") or []
     rng = f"{ln[0]}-{ln[-1]}" if len(ln) == 2 and ln[0] != ln[1] else (str(ln[0]) if ln else "?")
@@ -309,7 +292,7 @@ def format_row(th):
     else:
         flags.append(f"waiting on {th['waitingOn']}")
     flags.append(th.get("intent", ""))
-    return f"{th['id']}  {th['status']:<8} {_where(th)}  [{', '.join(f for f in flags if f)}]  {_first_line(th)}"
+    return f"{th['id']}  {th['status']:<8} {_where(th)}  [{', '.join(f for f in flags if f)}]  {store.first_line(th)}"
 
 
 def public(th):
@@ -320,7 +303,7 @@ def public(th):
 # --- show --now ----------------------------------------------------------------------
 
 def thread_text(th):
-    """The thread file as text, for `vr show` and Claude's prompt. A NUL (the
+    """The thread file as text, for `vr show`. A NUL (the
     display copy of a binary snippet, from before vr knew binary files)
     becomes U+FFFD: a terminal mangles it and argv cannot carry it."""
     with open(th["file"], encoding="utf-8", errors="replace") as f:
@@ -497,6 +480,61 @@ def cmd_repin(args):
     return _write_result(args, th, "repinned")
 
 
+def _sync_line(b, x, dry):
+    """One line of `vr sync` text for item x of bucket b."""
+    if b == "failed":
+        return f"failed   {x['id']} {x['error']}"
+    if b == "broken":
+        return f"broken   {x['id']} {x['error']}"
+    tail = f"[{x['intent']}] {x['title']}"
+    loc = f"{x['path']}:{x['was']}"
+    now = pin._rng(x.get("lines")) if x.get("lines") else None
+    if b in ("outdated", "lost") and now and now != x["was"]:
+        loc = f"{x['path']}:{now} (was {x['was']})"  # where the code is now, to open
+    if b == "repinned":
+        return f"{'would repin' if dry else 'repinned'} {x['id']} {x['from']} → {x['to']}"
+    if b == "outdated":
+        sc = x.get("suggestedCommit")
+        hint = f" ({'uncommitted edit' if sc == 'worktree' else 'commit ' + sc})" if sc else ""
+        return f"outdated {x['id']} {loc} {x['why']}{hint} {tail}"
+    if b == "orphan":
+        to = x.get("repinTo")
+        if to:
+            loc += f" → {to[0]}-{to[-1]}?" if to[0] != to[-1] else f" → {to[0]}?"
+        return f"orphan   {x['id']} {loc} {x['why']} {tail}"
+    return f"lost     {x['id']} {loc} {x['why']} {tail}"
+
+
+def format_sync(rep):
+    c = rep["counts"]
+    head = f"sync {rep['key']} @{rep['head'] or 'unborn'}"
+    if not c["open"] and not rep["broken"]:
+        return f"{head}: no open threads"
+    names = (("open", "open"), ("ok", "ok"), ("repinned", "would repin" if rep["dry"] else "repinned"),
+             ("outdated", "outdated"), ("orphan", "orphan"), ("lost", "lost"),
+             ("failed", "failed"), ("broken", "broken"))
+    out = [f"{head}: " + " · ".join(f"{c[k]} {w}" for k, w in names if c[k])]
+    for b in pin.BUCKETS:
+        out += [_sync_line(b, x, rep["dry"]) for x in rep[b]]
+    return "\n".join(out)
+
+
+def cmd_sync(args):
+    st = _store(args)
+    try:
+        rep = pin.sync(st, _author(args), dry=args.dry_run)
+    except store.StateError as e:
+        if args.json:
+            print(json.dumps({"error": str(e), "held": True}, separators=(",", ":")))
+        print(f"vr: {e}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(rep, ensure_ascii=False, separators=(",", ":"), default=str))
+    else:
+        print(format_sync(rep))
+    return 0
+
+
 def cmd_discard(args):
     st = _store(args)
     tid = norm_tid(args.thread)
@@ -622,14 +660,15 @@ def cmd_open(args):
         raise CliError(f"vr serve (pid {info['pid']}, port {info['port']}) serves {info['repo']}, "
                        f"not {repo}; `vr stop` it first, or start a second server with its own "
                        f"state dir: VR_STATE_DIR=<dir> vr open {wt} --port <other port>")
-    url = page_url(info["port"], wt)
+    url = page_url(info["port"], wt, args.base)
     base_found = gitx.base_found(wt)
     if not base_found and not args.json:
-        print(f"warning: base {gitx.base_ref()} not found (or shares no history with HEAD); "
-              "the diff starts at the root commit. Set VR_BASE, e.g. VR_BASE=origin/main.",
+        print(f"warning: base {gitx.base_ref(wt)} not found (or shares no history with HEAD); "
+              "the diff starts at the root commit. Pick another with --base REF, e.g. --base origin/main.",
               file=sys.stderr)
     emit(args, {"url": url, "pid": info["pid"], "port": info["port"], "started": started,
-                "wt": wt, "log": log_path(), "baseFound": base_found}, url)
+                "wt": wt, "log": log_path(), "baseRef": gitx.base_ref(wt),
+                "baseFound": base_found}, url)
     return 0
 
 
@@ -640,58 +679,20 @@ def cmd_serve(args):
     if info is not None and info["pid"] != os.getpid():
         raise CliError(f"vr serve is already running (pid {info['pid']}, port {info['port']}); "
                        "use `vr stop` first")
+    repo = serve_repo(getattr(args, "wt", None))
     me = os.getpid()
-    write_pidfile(me, port, args.host, serve_repo())
+    write_pidfile(me, port, args.host, repo)
 
     def _term(signum, frame):
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, _term)
     try:
-        server.serve(host=args.host, port=port)
+        server.serve(host=args.host, port=port, repo=repo)
     except KeyboardInterrupt:
         pass
     finally:
         remove_pidfile(me)
-    return 0
-
-
-def cmd_ask(args):
-    st = _store(args)
-    tid = norm_tid(args.thread)
-    th = _require(st, tid)
-    if th.get("broken"):
-        raise CliError(f"{tid} is broken: {th['error']}")
-    info = None if args.port else running()  # an explicit --port wins over the pidfile
-    port = args.port or (info["port"] if info else default_port())
-    payload = {"wt": st.wt, "mode": args.mode}
-    if args.force:
-        payload["force"] = True
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/api/threads/{tid}/ask", data=json.dumps(payload).encode(),
-        method="POST", headers={"Content-Type": "application/json", "X-VR": "1"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            raw = r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")
-        try:
-            detail = json.loads(detail).get("error", detail)
-        except (ValueError, AttributeError):
-            pass
-        raise CliError(f"server refused the job ({e.code}): {detail}")
-    except (urllib.error.URLError, OSError) as e:
-        raise CliError(f"vr server is not running on port {port} ({getattr(e, 'reason', e)}); "
-                       "start it with `vr open`")
-    try:
-        data = json.loads(raw) if raw.strip() else {}
-    except ValueError:
-        data = {"raw": raw}
-    jid = None
-    if isinstance(data, dict):
-        job = data.get("job") if isinstance(data.get("job"), dict) else data
-        jid = job.get("id")
-    emit(args, data, f"queued {args.mode} job for {tid}" + (f" ({jid})" if jid else ""))
     return 0
 
 
@@ -702,7 +703,10 @@ def _common():
     p.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
                    help="machine-readable output")
     p.add_argument("--wt", metavar="PATH", default=argparse.SUPPRESS,
-                   help="worktree (default: the one containing cwd, else ~/zen)")
+                   help="worktree (default: the one containing cwd)")
+    p.add_argument("--base", metavar="REF", default=argparse.SUPPRESS,
+                   help="diff base (default: $VR_BASE, else the remote's default branch); "
+                        "open puts it in the page URL")
     p.add_argument("--as", dest="as_", choices=("user", "claude"), default=argparse.SUPPRESS,
                    help="author of writes (default: claude when $CLAUDECODE=1, else user)")
     return p
@@ -764,15 +768,12 @@ def build_parser():
     p.add_argument("--lines", metavar="N[-M]", help="lines in the current file to pin to")
     p.add_argument("--path", help="file to pin to (default: the thread's)")
     body(p, "optional note, or - for stdin")
+    p = add("sync", cmd_sync, "re-place every open thread on the current code: repin the ones "
+            "whose code is unchanged, list the ones whose code changed or is gone")
+    p.add_argument("--dry-run", action="store_true", help="report what it would repin; write nothing")
     p = add("discard", cmd_discard, "resolve a thread as discarded (no longer applies)")
     p.add_argument("thread")
     body(p, "optional reason, or - for stdin")
-    p = add("ask", cmd_ask, "queue a headless Claude job on the running server")
-    p.add_argument("thread")
-    p.add_argument("--mode", choices=("answer", "fix", "verify", "triage"), default="answer")
-    p.add_argument("--force", action="store_true",
-                   help="fix even if the file has uncommitted edits Claude didn't make")
-    p.add_argument("--port", type=int)
     add("check", cmd_check, "lint thread files (exit 1 on problems)")
     p = add("restore", cmd_restore, "copy a review back from the archive")
     p.add_argument("key", help="review key (branch with / as __)")
@@ -783,11 +784,16 @@ def build_parser():
 def main(argv=None):
     ap = build_parser()
     args = ap.parse_args(argv)
-    for k, d in (("json", False), ("wt", None), ("as_", None)):
+    for k, d in (("json", False), ("wt", None), ("as_", None), ("base", None)):
         if not hasattr(args, k):
             setattr(args, k, d)
     try:
-        return args.fn(args) or 0
+        base = gitx.using_base(args.base)
+    except ValueError as e:
+        ap.error(f"--base: {e}")  # exits 2
+    try:
+        with base:
+            return args.fn(args) or 0
     except (CliError, store.StoreError, gitx.GitError) as e:
         if args.json:
             print(json.dumps({"error": str(e)}))

@@ -1,5 +1,4 @@
 import contextlib
-import http.server
 import io
 import json
 import os
@@ -7,12 +6,11 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import types
 import unittest
 from unittest import mock
 
-from vr import cli, store
+from vr import cli, gitx, store
 from vr.tests.test_gitx import commit, git, make_repo, write, _TEMPS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -39,7 +37,6 @@ class CliBase(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {
             "VR_ARCHIVE_DIR": os.path.join(self.tmp, "archive"),
             "VR_STATE_DIR": os.path.join(self.tmp, "state"),
-            "VERSE_HOSTNAME": "verse.test",
         })
         self.env.start()
         for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "VR_PORT", "VR_BASE"):
@@ -190,10 +187,6 @@ class ReadVerbsTest(CliBase):
             text = f.read()
         with open(th["file"], "w") as f:
             f.write(text.replace("---\n\n## c1", "---\n\n```\n" + png + "```\n\n## c1"))
-        from vr import runner
-        prompt = runner.build_prompt(self.wt, store.Store(self.wt).get("T-001"), "answer")
-        self.assertNotIn("\0", prompt)
-        self.assertIn("binary file, no code excerpt", prompt)
         out, _ = self.vr("--wt", self.wt, "show", "T-001")
         self.assertNotIn("\0", out)
 
@@ -319,11 +312,15 @@ class ServerProcessTest(CliBase):
         with mock.patch.object(cli, "_serve_argv", self.fake_argv):
             d = self.vrj("--wt", self.wt, "open", "--port", str(self.port))
             self.assertTrue(d["started"])
-            self.assertEqual(d["url"], f"http://verse.test:{self.port}/?wt={self.wt}")
+            self.assertEqual(d["url"], f"http://localhost:{self.port}/?wt={self.wt}")
+            self.assertEqual((d["baseRef"], d["baseFound"]), (gitx.base_ref(self.wt), True))
             pid = d["pid"]
             # Second open reuses it.
-            d2 = self.vrj("open", self.wt, "--port", str(self.port + 1))
+            git(self.wt, "branch", "side")
+            d2 = self.vrj("open", self.wt, "--port", str(self.port + 1), "--base", "side")
             self.assertFalse(d2["started"])
+            self.assertEqual(d2["url"], f"http://localhost:{self.port}/?wt={self.wt}&base=side")
+            self.assertEqual((d2["baseRef"], d2["baseFound"]), ("side", True))
             self.assertEqual(d2["pid"], pid)
             self.assertEqual(d2["port"], self.port)
         out, _ = self.vr("status")
@@ -396,8 +393,8 @@ class ServerProcessTest(CliBase):
     def test_serve_calls_server_lazily_and_manages_pidfile(self):
         seen = {}
 
-        def serve(host="0.0.0.0", port=4800):
-            seen.update(host=host, port=port, pid=cli.read_pidfile()["pid"])
+        def serve(host="0.0.0.0", port=4800, repo=None):
+            seen.update(host=host, port=port, repo=repo, pid=cli.read_pidfile()["pid"])
 
         fake = types.ModuleType("vr.server")
         fake.serve = serve
@@ -405,54 +402,114 @@ class ServerProcessTest(CliBase):
         with mock.patch.dict(sys.modules, {"vr.server": fake}), \
                 mock.patch.object(vr, "server", fake, create=True), \
                 mock.patch("signal.signal"):
-            self.vr("serve", "--host", "127.0.0.1", "--port", str(self.port))
-        self.assertEqual(seen, {"host": "127.0.0.1", "port": self.port, "pid": os.getpid()})
+            self.vr("serve", "--wt", self.wt, "--host", "127.0.0.1", "--port", str(self.port))
+        self.assertEqual(seen, {"host": "127.0.0.1", "port": self.port,
+                                "repo": os.path.realpath(self.wt), "pid": os.getpid()})
         self.assertIsNone(cli.read_pidfile())
 
 
-class AskTest(CliBase):
+class SyncTest(CliBase):
+    """`vr sync`: the bulk re-place pass /v:review runs."""
+
     def setUp(self):
         super().setUp()
-        self.vr("--wt", self.wt, "comment", "--path", "b.txt", "--lines", "1", "--body", "q?")
+        # T-001 on the init commit's lines 20-21; a later commit edits them
+        # (outdated). T-002 on that commit's lines 5-6; an amend shifts them
+        # with the code unchanged (an orphan sync repins).
+        self.vr("--wt", self.wt, "comment", "--path", "src/a.go", "--lines", "20-21", "--body", "Loop here?")
+        commit(self.wt, {"src/a.go": SRC.replace("line 20\n", "line twenty\n")}, "edit 20")
+        self.vr("--wt", self.wt, "comment", "--path", "src/a.go", "--lines", "5-6", "--body", "Rename x")
+        write(self.wt, "src/a.go", "top\ntop2\n" + SRC.replace("line 20\n", "line twenty\n"))
+        git(self.wt, "commit", "-q", "-a", "--amend", "-m", "edit 20 (amended)")
+        self.head = git(self.wt, "rev-parse", "--short=7", "HEAD").strip()
 
-    def test_ask_server_down(self):
-        port = free_port()
-        _, err = self.vr("--wt", self.wt, "ask", "T-001", "--port", str(port), rc=1)
-        self.assertIn("not running", err)
-        self.assertIn("vr open", err)
+    def test_text(self):
+        out, _ = self.vr("--wt", self.wt, "sync", "--dry-run")
+        self.assertIn("would repin T-002 src/a.go:5-6 → src/a.go:7-8", out)
+        out, _ = self.vr("--wt", self.wt, "sync")
+        lines = out.splitlines()
+        self.assertEqual(lines[0], f"sync main @{self.head}: 2 open · 1 repinned · 1 outdated")
+        self.assertEqual(lines[1], "repinned T-002 src/a.go:5-6 → src/a.go:7-8")
+        self.assertEqual(lines[2], "outdated T-001 src/a.go:22-23 (was 20-21) its lines changed after the comment "
+                                   f"(commit {self.head}) [question] Loop here?")
+        out, _ = self.vr("--wt", self.wt, "sync")
+        self.assertEqual(out.splitlines()[0], f"sync main @{self.head}: 2 open · 1 ok · 1 outdated")
+        self.vr("--wt", self.wt, "resolve", "T-1")
+        self.vr("--wt", self.wt, "resolve", "T-2")
+        out, _ = self.vr("--wt", self.wt, "sync")
+        self.assertEqual(out, f"sync main @{self.head}: no open threads\n")
 
-    def test_ask_posts_job(self):
-        got = []
+    def test_json(self):
+        out, _ = self.vr("--wt", self.wt, "--json", "sync")
+        self.assertEqual(out.count("\n"), 1)  # one compact line
+        d = json.loads(out)
+        self.assertEqual(set(d), {"wt", "key", "head", "dry", "counts", "repinned", "outdated",
+                                  "orphan", "lost", "failed", "broken"})
+        self.assertEqual(d["counts"], {"open": 2, "ok": 0, "repinned": 1, "outdated": 1, "orphan": 0,
+                                       "lost": 0, "failed": 0, "broken": 0})
+        self.assertEqual((d["head"], d["repinned"][0]["to"]), (self.head, "src/a.go:7-8"))
+        self.assertEqual(d["outdated"][0]["suggestedCommit"], self.head)
+        th = self.vrj("--wt", self.wt, "show", "T-2")
+        self.assertEqual((th["lines"], th["comments"][-1]["events"]), ([7, 8], ["repin"]))
 
-        class H(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                n = int(self.headers["Content-Length"])
-                got.append((self.path, self.headers.get("X-VR"), json.loads(self.rfile.read(n))))
-                code = 202 if self.headers.get("X-VR") == "1" else 403
-                body = json.dumps({"id": "R-0001", "state": "queued"} if code == 202 else {"error": "csrf"}).encode()
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+    def test_held(self):
+        from vr import pin
+        held = "a merge is in progress, so pin states are provisional until it is finished or aborted"
+        with mock.patch.object(pin, "why_held", return_value=held):
+            out, err = self.vr("--wt", self.wt, "--json", "sync", rc=1)
+            self.assertEqual(json.loads(out), {"error": f"Nothing synced: {held}", "held": True})
+            out, err = self.vr("--wt", self.wt, "sync", rc=1)
+            self.assertEqual((out, err), ("", f"vr: Nothing synced: {held}\n"))
+        self.assertEqual(len(self.vrj("--wt", self.wt, "show", "T-2")["comments"]), 1)
 
-            def log_message(self, *a):
-                pass
 
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", free_port()), H)
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
-        t.start()
-        self.addCleanup(srv.server_close)
-        self.addCleanup(srv.shutdown)
-        port = srv.server_address[1]
-        out, _ = self.vr("--wt", self.wt, "ask", "T-001", "--mode", "fix", "--force",
-                         "--port", str(port))
-        self.assertIn("queued fix job for T-001 (R-0001)", out)
-        path, xvr, body = got[0]
-        self.assertEqual((path, xvr), ("/api/threads/T-001/ask", "1"))
-        self.assertEqual(body, {"wt": self.wt, "mode": "fix", "force": True})
-        _, err = self.vr("--wt", self.wt, "ask", "T-009", "--port", str(port), rc=1)
-        self.assertIn("no thread T-009", err)
+class AskGoneTest(CliBase):
+    def test_ask_is_not_a_verb(self):
+        # The headless Claude jobs are gone: argparse rejects the verb.
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            cli.main(["--wt", self.wt, "ask", "T-001"])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("invalid choice", err.getvalue())
+
+
+class DefaultsTest(CliBase):
+    """No worktree or repo is assumed: they come from cwd, --wt or VR_REPO."""
+
+    def test_worktree_from_cwd_or_clear_error(self):
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(os.path.join(self.wt, "src"))
+        self.assertEqual(cli.resolve_wt(), os.path.realpath(self.wt))
+        os.chdir(self.tmp)
+        with self.assertRaises(cli.CliError) as e:
+            cli.resolve_wt()
+        self.assertIn("not inside a git worktree; cd into one or pass --wt", str(e.exception))
+        self.assertEqual(cli.resolve_wt(self.wt), os.path.realpath(self.wt))
+
+    def test_serve_repo(self):
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(self.tmp)
+        self.assertEqual(cli.serve_repo(self.wt), os.path.realpath(self.wt))
+        with mock.patch.dict(os.environ, {"VR_REPO": self.wt}):
+            self.assertEqual(cli.serve_repo(), os.path.realpath(self.wt))
+        with self.assertRaises(cli.CliError):
+            cli.serve_repo()
+
+    def test_page_url_is_localhost(self):
+        self.assertEqual(cli.page_url(4800, "/w t"), "http://localhost:4800/?wt=/w%20t")
+        self.assertEqual(cli.page_url(4800, "/w", "origin/main"),
+                         "http://localhost:4800/?wt=/w&base=origin/main")
+
+    def test_base_option(self):
+        self.vr("--wt", self.wt, "--base", "side", "list")
+        self.assertIsNone(getattr(gitx._base_here, "ref", None))  # gone after the command
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as e:
+            cli.main(["--wt", self.wt, "--base=-rf", "list"])
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn("--base: bad base", err.getvalue())
 
 
 if __name__ == "__main__":

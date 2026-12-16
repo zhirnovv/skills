@@ -17,6 +17,7 @@
 
 import { $, editable } from '../dom.js';
 import { on } from '../state.js';
+import { setFilterHooks } from '../files.js';
 import { toggleMax } from '../layout.js';
 import { K, L, WIN_ZONE, winOf } from './state.js';
 import { onKey, reset, CURSOR_ROWS } from './dispatch.js';
@@ -24,7 +25,7 @@ import { initHud, status, toggleHelp } from './hud.js';
 import { defineBindings } from './bindings.js';
 import {
   invalidateRows, curRow, onScreen, fileInView, repaint, setCursor, fileRow,
-  dropPainted, onFileRendered, onMouseLine, screenOffset, scrollToOffset, scrollTo,
+  dropPainted, onFileRendered, onMouseLine, screenOffset, scrollToOffset, scrollTo, filterFallback, filterAnchor,
 } from './cursor.js';
 import { followTree, paintTree, enterWin, setWin, filterDone, onOpenThread, focusThreadRow } from './lists.js';
 
@@ -146,7 +147,29 @@ export function initKeys() {
 
   // What changed elsewhere, through the bus (state.js). The diff row list is
   // cached: anything that can change the rows marks it dirty.
-  for (const ev of ['files', 'tree', 'fold', 'file-rendered', 'threads', 'repaint', 'reset']) on(ev, invalidateRows);
+  for (const ev of ['files', 'tree', 'fold', 'file-rendered', 'threads', 'repaint', 'reset', 'filtered']) on(ev, invalidateRows);
+
+  // The view filter (files.applyViewFilter) moves the cursors off rows it
+  // hides and keeps the cursor's row in place.
+  setFilterHooks({
+    fallback: (hides) => {
+      filterFallback(hides);
+      invalidateRows();
+    },
+    anchor: (stays) => filterAnchor(stays),
+  });
+  // An undo (u, the toast's Undo) put a file back: the cursor of the
+  // window the keys are in goes to it, so x can mark it again.
+  on('viewed-undone', (f) => {
+    invalidateRows();
+    if (L.win === 'tree') {
+      K.treeKey = 'f:' + f.meta.path;
+      paintTree(true);
+      return status();
+    }
+    const row = fileRow(f);
+    if (row) setCursor(row, { scroll: 'nearest' });
+  });
   on('tree', () => paintTree(false));
   // The file list is rebuilt (a compare switch, a refresh): a cursor row
   // on screen keeps its place there. When its row left the diff the cursor
@@ -170,7 +193,6 @@ export function initKeys() {
     else scrollTo(row, 'nearest');
   });
   on('threads', () => status());
-  on('job-state', () => status());
   on('file-rendered', (f) => onFileRendered(f));
   on('repaint', () => repaint(null));
   on('mouse-line', (f, side, line) => {

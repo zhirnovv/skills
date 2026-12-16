@@ -131,6 +131,12 @@ class Format(unittest.TestCase):
             ("open", [("user", "Fix", []), ("user", "", ["sent"])], "claude", "change", True),
             ("open", [("user", "Fix", []), ("user", "", ["sent"]), ("claude", "ok", [])], "user", "change", False),
             ("open", [("claude", "Fix", []), ("user", "", ["sent"])], "claude", "change", True),
+            # Claude's bookkeeping (a `vr sync` repin) is not an answer: still sent
+            ("open", [("user", "Fix", []), ("user", "", ["sent"]), ("claude", "", ["repin"])],
+             "claude", "change", True),
+            ("open", [("user", "Fix", []), ("user", "", ["sent"]),
+                      ("claude", "Repinned: a → b", ["repin"]), ("claude", "Done.", [])],
+             "user", "change", False),
             ("resolved", [("user", "Fix", []), ("user", "", ["sent"])], "none", "change", False),
             # a bare resolve + reopen (an undo) gives the turn back
             ("open", [("user", "Fix", []), ("claude", "Done", []), ("user", "", ["resolve"]),
@@ -142,6 +148,14 @@ class Format(unittest.TestCase):
             with self.subTest(cs=cs):
                 d = th(status, *cs)
                 self.assertEqual((d["waitingOn"], d["intent"], d["sent"]), (w, i, s))
+
+    def test_first_line(self):
+        th = {"comments": [{"body": ""}, {"body": "Short one\nmore"}]}
+        self.assertEqual(store.first_line(th), "Short one")
+        long = {"comments": [{"body": "x" * 80}]}
+        self.assertEqual(store.first_line(long), "x" * 67 + "...")
+        self.assertEqual(len(store.first_line(long)), 70)
+        self.assertEqual(store.first_line({"comments": []}), "")
 
     def test_slug(self):
         self.assertEqual(store.slugify("app/api/auth.go"), "app-api-auth")
@@ -224,9 +238,36 @@ class StoreOps(unittest.TestCase):
         self.assertEqual(th["comments"][-1]["events"], ["resolve"])
         th = self.s.apply({"op": "reopen", "thread": "T-001"}, "user")
         self.assertEqual((th["status"], th.get("resolution")), ("open", None))
-        th = self.s.apply({"op": "set", "thread": "T-001", "fields": {"claude_session": "s2"}}, "user")
-        self.assertEqual(th["claude_session"], "s2")
+        self.assertEqual(th["claude_session"], "sess-1")
         self.assertEqual([c["id"] for c in th["comments"]], ["c1", "c2", "c3", "c4", "c5"])
+        # The set op went with the headless jobs (it wrote their session ids).
+        with self.assertRaises(store.StoreError):
+            self.s.apply({"op": "set", "thread": "T-001", "fields": {"claude_session": "s2"}}, "user")
+        self.assertEqual(self.s.check(), [])
+
+    def test_legacy_job_fields_load_and_round_trip(self):
+        # A thread written by the removed headless Claude jobs: a
+        # claude_job_session key, a [run: R-n] tag, ask-fix and late events.
+        th = self.create()
+        with open(th["file"]) as f:
+            text = f.read()
+        text = text.replace("\ncreated: ", "\nclaude_job_session: job-sess-1\ncreated: ", 1)
+        text += ("\n## c2 · user · 2026-11-30T10:13:00Z [event: ask-fix]\n\n"
+                 "## c3 · claude · 2026-11-30T10:14:00Z [event: late] [run: R-0007]\nDone before you asked.\n")
+        with open(th["file"], "w") as f:
+            f.write(text)
+        th = self.s.get("T-001")
+        self.assertFalse(th.get("broken"), th.get("error"))
+        self.assertEqual(store.lint(th), [])
+        self.assertEqual(th["claude_job_session"], "job-sess-1")
+        self.assertEqual((th["comments"][1]["events"], th["comments"][2]["run"]), (["ask-fix"], "R-0007"))
+        # The late reply is bookkeeping: the user's ask still waits on Claude.
+        self.assertEqual(th["waitingOn"], "claude")
+        self.s.apply({"op": "comment", "thread": "T-001", "body": "ok"}, "user")
+        with open(th["file"]) as f:
+            after = f.read()
+        self.assertTrue(after.startswith(text.split("\n---\n", 1)[0]), "front matter reordered")
+        self.assertIn("[event: late] [run: R-0007]", after)
         self.assertEqual(self.s.check(), [])
 
     def test_resolve_and_reopen_need_the_other_state(self):

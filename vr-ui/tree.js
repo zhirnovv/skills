@@ -1,11 +1,16 @@
-// The file tree in the left panel.
+// The file tree in the left panel: the files the text filter and the view
+// filter (viewfilter.js: Inbox / All) both let through, in path order,
+// under folder rows that fold (d.treeShut), and the Files header (counts,
+// the hidden or inbox-clear note, the fold buttons).
 
 import { $, h, put, ltr, plural } from './dom.js';
 import { baseName, dirOf, dirText, relDir, renamedFrom } from './fmt.js';
 import { S, emit } from './state.js';
 import { threadCounts } from './model.js';
 import { diffStat, fileStat, statusLetterEl, threadBadge } from './chips.js';
-import { updateFolderCounts, folderCounts, toggleFolder, scrollToFile } from './files.js';
+import { updateFolderCounts, folderCounts, toggleFolder, scrollToFile, setViewFilter, treeFoldWhy } from './files.js';
+import { setTip } from './tooltip.js';
+import { hiddenNote, clearNote, totalText } from './viewfilter.js';
 
 // Tree rows never take focus from a click (Enter then follows the keyboard
 // cursor, not a stale focused row); a focused text box still blurs.
@@ -36,15 +41,18 @@ const foldQuery = (q) => fold(q.trim()).text;
 // The file filter as typed (trimmed; '' when none).
 export const treeQuery = () => ($('#tree-filter').value || '').trim();
 
-// A folder row's fold (click; Enter, h, l in the files window): toggles,
-// or sets collapsed. While the filter is set every folder shows open, so
-// it folds nothing (the diff would fold while the row still read open):
-// false then.
+// A folder row's fold (click; Enter, h, l in the files window): toggles
+// what the row shows (d.treeShut), or sets it; the diff group folds with
+// it. While the filter is set every folder shows open, so it folds
+// nothing (the diff would fold while the row still read open): false then.
 export function foldFromTree(d, collapsed) {
   if (!d || treeQuery()) return false;
-  if (collapsed === undefined || !!d.collapsed !== collapsed) toggleFolder(d, collapsed);
+  const c = collapsed === undefined ? !d.treeShut : collapsed;
+  if (collapsed === undefined || !!d.treeShut !== c || !!d.collapsed !== c) toggleFolder(d, c);
   return true;
 }
+
+const showAll = (label, aria) => h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': aria, onclick: () => setViewFilter('all') }, label);
 
 // Where q (folded) first matches in path: [start, end) in path, or null.
 function matchIn(path, q) {
@@ -79,6 +87,8 @@ export function renderTree() {
     // Loading, failed or gone: no counts, which would claim '0 files'.
     put($('#tree-total'));
     put($('#tree'));
+    renderNote('');
+    renderFoldButtons();
     emit('tree');
     return;
   }
@@ -97,14 +107,18 @@ export function renderTree() {
       if (at || old) match.set(f, { at, old });
     }
   }
-  const shown = q ? S.files.filter((f) => match.has(f)) : S.files;
+  // Shown: matched by the text filter and let through by the view filter.
+  const matched = q ? S.files.filter((f) => match.has(f)) : S.files;
+  const shown = matched.filter((f) => !f.filtered);
   let add = 0, del = 0;
   for (const f of shown) {
     add += f.meta.additions;
     del += f.meta.deletions;
   }
-  const count = q ? `${shown.length} of ${plural(S.files.length, 'file')}` : plural(S.files.length, 'file');
+  const count = totalText(shown.length, S.files.length);
   put($('#tree-total'), h('b', null, count + ' '), diffStat(add, del));
+  $('#tree-total').title = count;
+  renderNote(S.inboxClear ? clearNote(S.files.length) : hiddenNote(S.hiddenCount));
   // A folder row counts the threads of the files it shows: all of them,
   // or under the filter only the matching ones.
   const shownIn = new Map(); // folder -> its files shown
@@ -116,7 +130,7 @@ export function renderTree() {
     const p = f.meta.path;
     const d = f.folder;
     const dir = d.dir;
-    const folded = !!(d && d.collapsed) && !q;
+    const folded = !!(d && d.treeShut) && !q;
     const m = match.has(f) ? match.get(f).at : null;
     if (dir !== lastDir) {
       const label = relDir(dir, S.commonDir);
@@ -134,9 +148,10 @@ export function renderTree() {
     }
     if (folded) continue;
     const counts = threadCounts([...(f.threads || []), ...(f.ghostList || [])]);
+    const st = f.state || {};
     rows.push(h('button', {
-      class: 'tfile' + (f.viewed ? ' is-viewed' : ''),
-      title: renamedFrom(f.meta) ? `${f.meta.oldPath} → ${p}` : p,
+      class: 'tfile' + (f.viewed ? ' is-viewed' : '') + (f.changedSinceViewed ? ' is-changed' : '') + (f.partly ? ' is-partly' : '') + (f.revealed && !f.inbox && !S.inboxClear && S.viewFilter === 'inbox' ? ' is-revealed' : ''),
+      title: (renamedFrom(f.meta) ? `${f.meta.oldPath} → ${p}` : p) + (f.revealed && !f.inbox && !S.inboxClear ? '\nShown for its thread; outside the inbox' : ''),
       dataset: { k: 'f:' + p },
       tabindex: '-1',
       onmousedown: noFocus,
@@ -145,10 +160,45 @@ export function renderTree() {
     statusLetterEl(f.meta, f.fd),
     h('span', { class: 'tname' }, ...marked(baseName(p), p.length - baseName(p).length, m)),
     match.has(f) && match.get(f).old ? fromHint(f.meta, match.get(f).old) : null,
+    // Not viewed as it is now: changed since viewed (•), or partly (◐).
+    f.changedSinceViewed ? h('span', { class: 'tmark', title: 'Changed since viewed' }, '•')
+      : f.partly ? h('span', { class: 'tmark partly', title: `Partly viewed (${st.k} of ${st.n} changes)` }, '◐') : null,
     threadBadge(counts),
     fileStat(f.meta, 'tcnt')));
   }
-  if (q && !shown.length) rows.push(h('div', { class: 'tempty muted' }, `No files match “${raw}”`));
+  // (Under Inbox some file always shows: an empty inbox shows them all.)
+  if (!shown.length && S.files.length && q) {
+    const byView = matched.length - shown.length;
+    rows.push(h('div', { class: 'tempty muted' }, `No files match “${raw}”`,
+      byView ? [` (${byView} viewed, hidden by Inbox · `, showAll('Show all', `Show the ${plural(byView, 'hidden file')}`), ')'] : null));
+  }
   put($('#tree'), ...rows);
+  renderFoldButtons();
   emit('tree');
+}
+
+// The note under the Files header: what Inbox hides, with Show all; or
+// 'Inbox clear · N files viewed'. A live region: written only when its
+// text changes.
+function renderNote(text) {
+  const el = $('#tree-note');
+  if (!el || el.dataset.text === text) return;
+  el.dataset.text = text;
+  el.hidden = !text;
+  const all = S.hiddenCount && !S.inboxClear;
+  put(el, ...(text ? [h('span', null, text)] : []), ...(text && all ? [' · ', showAll('Show all', `Show the ${plural(S.hiddenCount, 'hidden file')}`)] : []));
+}
+
+// The Collapse all / Expand all buttons: aria-disabled (still focusable,
+// tooltip kept, the reason its second line) with the reason kept for a
+// click to toast (app.js).
+function renderFoldButtons() {
+  for (const [id, close] of [['#tree-fold', true], ['#tree-unfold', false]]) {
+    const b = $(id);
+    if (!b) continue;
+    const why = treeFoldWhy(close);
+    b.setAttribute('aria-disabled', String(!!why));
+    b.dataset.why = why;
+    setTip(b, why);
+  }
 }

@@ -10,11 +10,11 @@
 import { $, h, put, keepFocus, retryBtn, scrollIntoPaneY } from './dom.js';
 import { locText, plainText } from './fmt.js';
 import { S, store, emit, on, filterKey } from './state.js';
-import { FILTERS, whyPinsHeld, visibleThreads, inFilter, isUnpinned, pinOf, toTriage, changedToVerify, toClear, whyNot, fileOfThread, threadLoc, activeJob, saidComments } from './model.js';
-import { badge, stateBadge, pinBadge, pinCountBadge, elsewhereBadge, authorLabel } from './chips.js';
+import { FILTERS, whyPinsHeld, visibleThreads, inFilter, isUnpinned, pinOf, toRepin, toClear, whyNot, fileOfThread, threadLoc, saidComments } from './model.js';
+import { stateBadge, pinBadge, pinCountBadge, elsewhereBadge, authorLabel } from './chips.js';
 import { Card } from './card.js';
-import { cardCtx, UPDATE, CLEAR, SEND, VERIFY, bindAction, busy } from './actions.js';
-import { placeThreads } from './files.js';
+import { cardCtx, REPIN, CLEAR, SEND, bindAction, busy } from './actions.js';
+import { placeThreads, applyViewFilter } from './files.js';
 import { loadThreads } from './data.js';
 import { shelve, unsentTexts } from './unsent.js';
 import { renderTree } from './tree.js';
@@ -25,10 +25,10 @@ export function setThreads(list) {
   const oldIdx = before.findIndex((t) => t.id === S.cursorId);
   S.threads = list;
   S.byId = new Map(list.map((t) => [t.id, t]));
-  // A new list never takes the open thread away: resolved from the CLI, by
-  // a Claude run (Fix, Answer, Verify) or in another tab, it stays where it
-  // is, marked 'outside filter', with its reply text, focus and run
-  // result, until you move on (as after your own resolve, cardCtx.act).
+  // A new list never takes the open thread away: resolved from the CLI
+  // (Claude in a chat session) or in another tab, it stays where it is,
+  // marked 'outside filter', with its reply text and focus, until you
+  // move on (as after your own resolve, cardCtx.act).
   const open = S.openThread;
   if (open && S.byId.has(open) && S.stickyThread !== open && before.some((t) => t.id === open)) {
     S.stickyThread = open;
@@ -45,6 +45,8 @@ export function setThreads(list) {
     S.cards.delete(tid);
   }
   placeThreads();
+  // An open thread keeps its file in the inbox; a resolved one may let it go.
+  applyViewFilter();
   reconcileSelection(oldIdx);
   renderPanel();
   renderTree();
@@ -100,7 +102,7 @@ function renderFilters() {
   box.hidden = false; // hidden until built (initPanel): an empty group draws a dot
   if (box.children.length !== FILTERS.length) {
     put(box, ...FILTERS.map(([k, label]) => h('button', {
-      type: 'button', dataset: { k },
+      type: 'button', dataset: { k }, 'data-action': 'threads.filterNext threads.filterPrev',
       onclick: () => setFilter(k),
     }, label, h('span', { class: 'n' }))));
   }
@@ -193,12 +195,11 @@ function renderPanelNow() {
 // What a row shows; the row is rebuilt only when this changes.
 function rowKey(th) {
   const said = saidComments(th);
-  const job = activeJob(S, th.id);
   const c = S.cards.get(th.id);
   return JSON.stringify([
     th.status, th.waitingOn, th.sent, th.broken, said.map((c) => c.author), said.length && said[said.length - 1].body,
     said[0] && said[0].body, pinOf(th), th.pin && th.pin.why, th.resolution, th.anchor && th.anchor.lines,
-    th.anchor && th.anchor.path, job ? `${job.mode || ''} ${job.state}` : null, c && c.place, !inFilter(S, th),
+    th.anchor && th.anchor.path, c && c.place, !inFilter(S, th),
   ]);
 }
 
@@ -231,18 +232,13 @@ function threadBlock(th) {
   return r;
 }
 
-// The send / verify buttons under the list; the footer hides when both do.
-const VERIFY_TITLE = 'Ask Claude, one thread at a time, whether the new code addresses each outdated open thread; it resolves the ones that are done (Space a)';
+// The send button under the list; the footer hides with it.
 function renderFooter() {
   const n = S.threads.filter((t) => !whyNot(t, 'send')).length;
   const sb = bindAction($('#send-open'), SEND, '');
   sb.hidden = !n;
   sb.textContent = `Send ${n} to Claude`;
-  const vn = changedToVerify(S).length;
-  const vb = bindAction($('#verify-changed'), VERIFY, VERIFY_TITLE);
-  vb.hidden = !vn;
-  vb.textContent = `Verify ${vn} changed with Claude`;
-  $('.pfoot').hidden = sb.hidden && vb.hidden;
+  $('.pfoot').hidden = sb.hidden;
 }
 
 // The unpinned box is rebuilt only when what it shows changed (attKey),
@@ -254,13 +250,13 @@ function renderAttention() {
   const box = $('#attention');
   const un = S.threads.filter(isUnpinned);
   const n = (p) => un.filter((t) => pinOf(t) === p).length;
-  const auto = un.filter((t) => pinOf(t) === 'orphan' && t.pin.repinTo).length;
-  const tri = un.length ? toTriage(S).length : 0;
+  const auto = toRepin(S).length;
   const lost = toClear(S).length;
-  // Mid-rebase or mid-merge the states are provisional: the box still
-  // counts them, but Update and Clear wait (the note above it says why).
+  // Mid-rebase, mid-merge or mid-bisect the states are provisional: the
+  // box still counts them, but Repin and Clear wait (the note above it
+  // says why).
   const held = whyPinsHeld(S);
-  const key = JSON.stringify([un.length, n('orphan'), n('outdated'), n('lost'), auto, tri, lost, S.filter === 'unpinned', busy('update'), busy('clear'), held]);
+  const key = JSON.stringify([un.length, n('orphan'), n('outdated'), n('lost'), auto, lost, S.filter === 'unpinned', busy('repin'), busy('clear'), held]);
   if (key === attKey) return;
   attKey = key;
   box.hidden = !un.length;
@@ -275,15 +271,13 @@ function renderAttention() {
         ...['orphan', 'outdated', 'lost'].map((p) => (n(p) ? pinCountBadge(p, n(p)) : null))),
       S.filter !== 'unpinned' ? h('button', { class: 'btn sm ghost', title: 'Show only the unpinned threads', onclick: () => setFilter('unpinned') }, 'Show') : null),
     h('div', { class: 'att-b' },
-      auto || tri ? bindAction(h('button', { class: 'btn sm primary wrap', onclick: UPDATE.run },
-        `Update${auto ? ` · repin ${auto}` : ''}${tri ? ` · ask Claude about ${tri}` : ''}`), UPDATE,
-      'Repin orphans whose code is (nearly) unchanged, then ask Claude about each other orphan or lost thread: repin it, discard it, or leave it to you (Space u)') : null,
+      auto ? bindAction(h('button', { class: 'btn sm primary', onclick: REPIN.run, 'data-action': 'threads.repinAuto' }, `Repin ${auto}`), REPIN, '') : null,
       lost ? bindAction(h('button', { class: 'btn sm', onclick: CLEAR.run }, `Clear ${lost} lost`), CLEAR,
         'Resolve every lost thread as discarded (reopen brings one back)') : null));
 }
 
-// A line over the list about the whole worktree: a rebase or merge
-// stopped half way (what it means for the pins and the diff), or the
+// A line over the list about the whole worktree: a rebase, merge or
+// bisect stopped half way (what it means for the pins and the diff), or the
 // diff failed to load so the threads can't be placed in code (the diff
 // pane has the error and a Retry).
 function renderNote() {
@@ -291,7 +285,7 @@ function renderNote() {
   const rs = S.diff && S.diff.repoState;
   let text = '';
   if (rs) {
-    text = `${whyPinsHeld(S).slice(0, -1)}, so Update, Clear and Verify wait.`;
+    text = `${whyPinsHeld(S).slice(0, -1)}, so Repin and Clear wait.`;
     if (rs.op === 'merge') text += ' Files the merge brings in show as changes of this branch until it is committed.';
   } else if (S.diffError && !S.diff && S.threadsLoaded && S.threads.length) {
     text = 'The diff did not load, so these threads are not placed in the code.';
@@ -309,9 +303,8 @@ function toggleRow(tid) {
 }
 
 // One row: state dot, id, location, comment count, then at most two
-// badges (the turn or resolution, or while a job is queued or running on
-// it 'Claude queued' / 'Claude running'; then the pin state or 'not in
-// this diff'); the title on line 2, the last reply on line 3. While
+// badges (the turn or resolution; then the pin state or 'not in this
+// diff'); the title on line 2, the last reply on line 3. While
 // the thread is open only line 1 shows, as the head of its card.
 function panelRow(th) {
   const outside = !inFilter(S, th)
@@ -335,11 +328,7 @@ function panelRow(th) {
   const first = said[0] || {};
   const last = said.length > 1 ? said[said.length - 1] : null;
   const c = S.cards.get(th.id);
-  const job = activeJob(S, th.id);
-  const jobWord = job && (job.state === 'running' ? 'running' : 'queued');
-  const lead = jobWord
-    ? badge(`Claude ${jobWord}`, 'claude', { outline: jobWord === 'queued', title: `claude ${job.mode || 'answer'} job ${jobWord}` })
-    : stateBadge(th);
+  const lead = stateBadge(th);
   const second = (th.status === 'open' && pinBadge(th))
     || (c && c.place === 'panel' ? elsewhereBadge(th) : null);
   const dot = th.status !== 'open' ? 'sdot-done' : th.waitingOn === 'user' ? 'sdot-me' : 'sdot-claude';
@@ -418,7 +407,7 @@ function headInset() {
   return parseFloat(getComputedStyle($('#right')).scrollPaddingTop) || 0;
 }
 
-// The sticky footer (Send / Verify) covers the panel's bottom while shown
+// The sticky footer (Send) covers the panel's bottom while shown
 // (the stacked layout makes it static).
 function footInset() {
   const foot = $('.pfoot');

@@ -14,7 +14,9 @@ import { $, h } from './dom.js';
 
 const MAX = 3;
 
-export function toast(msg, kind, action, { key } = {}) {
+// life: how long it shows, in ms (default: 8 s with an action, 6 s for
+// an error, else 4.5 s).
+export function toast(msg, kind, action, { key, life } = {}) {
   const box = $('#toasts');
   key = key || `${kind || ''}:${msg}`;
   const old = [...box.querySelectorAll('.toast')].find((x) => x.dataset.key === key);
@@ -39,7 +41,7 @@ export function toast(msg, kind, action, { key } = {}) {
   const rank = (x) => (x.querySelector('.toast-act') ? 2 : x.classList.contains('err') ? 1 : 0);
   while (box.children.length > MAX) dismiss([...box.children].reduce((a, x) => (rank(x) < rank(a) ? x : a)));
   if (!t.isConnected) return; // chatter that lost its place
-  t.life = action ? 8000 : kind === 'err' ? 6000 : 4500;
+  t.life = life || (action ? 8000 : kind === 'err' ? 6000 : 4500);
   t.paused = false;
   arm(t);
 }
@@ -71,4 +73,9 @@ function dismiss(t) {
 // send to Claude: the vr server is not reachable').
 export function toastError(what, e, opts) {
   toast(`${what}: ${(e && e.message) || e}`, 'err', null, opts);
+}
+
+// Whether a toast with this key is on screen and not fading out.
+export function toastShown(key) {
+  return [...$('#toasts').querySelectorAll('.toast')].some((x) => x.dataset.key === key && !x.classList.contains('out'));
 }

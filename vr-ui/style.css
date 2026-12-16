@@ -206,7 +206,8 @@ mark { background: var(--warning-subtle); color: inherit; border-radius: var(--r
 .btn.ghost { background: transparent; color: var(--fg-muted); border-color: transparent; }
 .btn.ghost:hover { background: var(--bg-muted); color: var(--fg); }
 .btn.danger { color: var(--danger); }
-.btn:disabled { opacity: .5; cursor: default; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+.btn[aria-disabled="true"]:hover { background: transparent; color: var(--fg-muted); }
 /* a long label in a narrow box: wraps instead of overflowing */
 .btn.wrap { height: auto; min-height: var(--h-ctl-sm); padding-block: 2px; white-space: normal; text-align: left; }
 
@@ -250,8 +251,6 @@ mark { background: var(--warning-subtle); color: inherit; border-radius: var(--r
 .badge.badge--count { min-width: 18px; height: 18px; padding: 0 5px; justify-content: center; border-radius: var(--r-full); font-family: var(--mono); }
 .badge.badge--mono { font-family: var(--mono); font-weight: 400; }
 .badge .bubble { flex: none; }
-/* a free-text chip (a tool call): one line, cut with an ellipsis */
-.badge.badge--text { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
 
 /* --- author names (not badges) --- */
 .au { font-size: var(--fs-sm); font-weight: 600; color: var(--fg); }
@@ -320,14 +319,6 @@ kbd {
   border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--r-sm);
 }
 
-/* --- spinner --- */
-.spinner {
-  display: inline-block; flex: none; width: 10px; height: 10px;
-  border: 2px solid var(--claude-subtle); border-top-color: var(--claude); border-radius: var(--r-full);
-  animation: spin .8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
 /* ===== 4. layout ======================================================== */
 #top {
   flex: 0 0 auto; height: var(--h-bar); padding: 0 var(--sp-4);
@@ -338,30 +329,26 @@ kbd {
 .brand { font-size: var(--fs-xl); line-height: var(--lh-md); font-weight: 600; color: var(--fg); }
 .live { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--fg-subtle); }
 .live.ok { background: var(--success); }
-/* the stream is down (live.js setLive): said in words, not only by the dot.
-   It outranks the job's words: the job bar's text gives way first (on a
-   phone the warning wraps instead, 10. responsive) */
+/* the stream is down (live.js setLive): said in words, not only by the dot
+   (on a phone the warning wraps instead, 10. responsive) */
 .conn { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-2); line-height: 20px; border-radius: var(--r-full); font-size: var(--fs-sm); font-weight: 600; color: var(--warning); background: var(--warning-subtle); }
-/* spinner, text, Stop: a grid whose text track may shrink to nothing, so
-   the bar gives way down to its spinner and Stop and never past them */
-.jobbar {
-  display: grid; grid-template-columns: auto minmax(0, auto) auto; flex: 0 1 auto; align-items: center; gap: var(--sp-2);
-  height: var(--h-ctl); padding: 0 var(--sp-1) 0 var(--sp-2);
-  font-size: var(--fs-sm); white-space: nowrap;
-  color: var(--claude); background: var(--claude-subtle); border-radius: var(--r-md);
-}
-/* what runs: cut first; the spinner and Stop never are */
-.jobbar .jb-text { overflow: hidden; text-overflow: ellipsis; }
-.jobbar .btn { grid-column: 3; }
 
+/* The diff column holds the commit bar over the diff, which scrolls
+   under it; the side panes span both rows. */
 #main {
   --left-w: 300px; --right-w: 380px;
   position: relative; flex: 1 1 auto; min-height: 0;
   display: grid; grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "left bar right" "left center right";
 }
-body.hide-left #main { grid-template-columns: minmax(0, 1fr) var(--right-w); }
-body.hide-right #main { grid-template-columns: var(--left-w) minmax(0, 1fr); }
-body.hide-left.hide-right #main { grid-template-columns: minmax(0, 1fr); }
+#left { grid-area: left; }
+#right { grid-area: right; }
+#commitbar { grid-area: bar; }
+#center { grid-area: center; }
+body.hide-left #main { grid-template-columns: minmax(0, 1fr) var(--right-w); grid-template-areas: "bar right" "center right"; }
+body.hide-right #main { grid-template-columns: var(--left-w) minmax(0, 1fr); grid-template-areas: "left bar" "left center"; }
+body.hide-left.hide-right #main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "center"; }
 body.hide-left #left, body.hide-right #right { display: none; }
 /* Left: diff controls on top (their menus overflow into the code), files below. */
 #left {
@@ -370,6 +357,52 @@ body.hide-left #left, body.hide-right #right { display: none; }
   background: var(--bg-subtle); border-right: 1px solid var(--border);
 }
 #left-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+/* the commits section: as tall as its rows up to a cap (the split handle
+   sets it: layout.initGraphSplit), scrolling on its own */
+#graph-box { flex: 0 0 auto; max-height: 35%; min-height: 0; overflow: auto; border-bottom: 1px solid var(--border-muted); }
+.ghead { position: sticky; top: 0; z-index: 2; padding: var(--sp-2) var(--sp-3) var(--sp-1) var(--sp-4); font-size: var(--fs-sm); line-height: var(--lh-sm); background: var(--bg-subtle); }
+#graph-sum { margin-left: auto; }
+#graph-sum.done { color: var(--success); }
+.glist { padding: 0 var(--sp-1) var(--sp-2); }
+.hsplit { flex: none; height: 7px; margin: -4px 0 -3px; position: relative; z-index: 3; cursor: row-resize; touch-action: none; }
+.hsplit::after { content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 1px; background: transparent; transition: background .1s; }
+.hsplit:hover::after, body.resizing-v .hsplit::after { top: 2px; height: 2px; background: var(--accent); }
+.hsplit:focus-visible { outline: none; }
+.hsplit:focus-visible::after { top: 2px; height: 2px; background: var(--focus); }
+body.resizing-v { cursor: row-resize; user-select: none; }
+/* --- the commit bar (commitbar.js): the diff pane's header --- */
+#commitbar[hidden] { display: none !important; }
+#commitbar {
+  min-width: 0; max-height: 45vh; overflow: auto; position: relative; z-index: 9;
+  padding: var(--sp-2) var(--sp-4) var(--sp-3); background: var(--bg); border-bottom: 1px solid var(--border);
+}
+.cb-nav { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.cb-nav .btn:disabled { opacity: .45; cursor: default; }
+.cb-pos { min-width: 5ch; text-align: center; font: var(--fs-sm)/var(--lh-sm) var(--mono); color: var(--fg-muted); white-space: nowrap; }
+.cb-mini { display: none; min-width: 0; overflow: hidden; font-weight: 600; line-height: var(--lh-sm); font-size: var(--fs-md); -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.cb-done { white-space: nowrap; color: var(--success); }
+.cb-next { flex: none; }
+.cb-subj { margin: var(--sp-2) 0 var(--sp-1); font-size: 18px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.cb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.cb-meta code { color: var(--accent); }
+.cb-state { padding: 0 var(--sp-1); font: var(--fs-xs)/var(--lh-xs) var(--mono); color: var(--fg-muted); border: 1px solid var(--border); border-radius: var(--r-sm); white-space: nowrap; }
+.cb-state.gs-read { color: var(--success); border-color: var(--success); }
+.cb-state.gs-changed { color: var(--warning); border-color: var(--warning); background: var(--warning-subtle); }
+.cb-state.gs-partly { color: var(--accent); border-color: var(--accent); }
+.cb-body { margin-top: var(--sp-2); }
+.cb-body > summary { cursor: pointer; width: max-content; }
+.cb-body pre { margin: var(--sp-1) 0 0; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-sm)/1.55 var(--mono); color: var(--fg); }
+.cb-list { margin: var(--sp-1) 0 0; padding-left: var(--sp-5); font-size: var(--fs-sm); line-height: var(--lh-md); }
+.cb-list code { color: var(--fg-muted); }
+/* a view whose inbox is empty: every file shows, folded, under this */
+.inbox-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3);
+  margin: var(--center-pad) var(--sp-4) 0; padding: var(--sp-2) var(--sp-3);
+  background: var(--success-subtle, var(--bg-subtle)); border: 1px solid var(--success); border-radius: var(--r-lg);
+}
+.inbox-note[hidden] { display: none; }
+.inbox-ok { color: var(--success); font-weight: 600; }
+.inbox-note + #files { padding-top: var(--sp-3); }
 #center { min-width: 0; min-height: 0; overflow: auto; scroll-padding-top: var(--h-dhead); background: var(--bg); }
 #right {
   min-height: 0; overflow: auto;
@@ -385,7 +418,10 @@ body.hide-left #left, body.hide-right #right { display: none; }
 body.resizing { cursor: col-resize; user-select: none; }
 body.resizing #center, body.resizing #right { pointer-events: none; }
 /* zones: Shift-Esc maximize (after the hide rules, which it overrides) */
-body[data-max] #main { grid-template-columns: minmax(0, 1fr); }
+body[data-max] #main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "center"; }
+body[data-max="threads"] #main { grid-template-areas: "right" "right"; }
+body[data-max="tree"] #main { grid-template-areas: "left" "left"; }
+body[data-max="threads"] #commitbar, body[data-max="tree"] #commitbar { display: none; }
 body[data-max="diff"] #left, body[data-max="diff"] #right,
 body[data-max="threads"] #left, body[data-max="threads"] #center,
 body[data-max="tree"] #center, body[data-max="tree"] #right { display: none; }
@@ -402,18 +438,87 @@ body[data-max] .resizer { display: none; }
 .lhead select { width: 100%; }
 .range { font: var(--fs-sm)/var(--lh-sm) var(--mono); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .range.warn { color: var(--warning); }
+.base-row { flex-wrap: nowrap; }
+#base { flex: 1; min-width: 0; font: var(--fs-sm)/var(--lh-sm) var(--mono); }
 .lrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-/* The compare modes have a row to themselves, so 'since Claude' appearing
-   after a Fix moves nothing; Commits and the diff style share the next. */
+/* The compare modes have a row to themselves; Commits and the diff style
+   share the next. */
 .lhead > .seg { align-self: flex-start; max-width: 100%; }
-.menu-list > .commit { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-2); align-items: baseline; padding-block: var(--sp-1); }
-.commit code { font-size: var(--fs-sm); color: var(--fg-muted); }
-.commit .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu-list > .commit.on { background: var(--accent-subtle); }
-.menu-list > .commit.on code { color: var(--accent); }
+/* --- the commit graph (graph.js), in the sidebar: one row per commit,
+   each with its own lane SVG (stretched to the row; strokes keep their
+   width) and an HTML dot, so rows are self-contained. In the sidebar a row
+   shows the sha, subject, one ref and the state; the date is in its
+   tooltip. --- */
+.grows { display: flex; flex-direction: column; }
+.glist .gnode .gdate { display: none; }
+.glist .grefs .gref:not(.gmore):nth-child(n+2), .glist .gref.gmore.wide { display: none; }
+.glist .gref.gmore.narrow { display: inline; }
+.glist .gref { max-width: 10ch; }
+.gnode {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: var(--sp-2); align-items: center;
+  height: var(--h-row); min-height: var(--h-ctl); overflow: hidden; padding: 0 var(--sp-2) 0 calc(var(--glanes, 0px) + var(--sp-2));
+  font: inherit; color: inherit; text-align: left; white-space: nowrap; background: none; border: 0; border-radius: var(--r-sm);
+}
+button.gnode { cursor: pointer; }
+button.gnode:hover { background: var(--bg-muted); }
+button.gnode:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.gnode code { font-size: var(--fs-sm); color: var(--fg-muted); }
+.gnode .subj { overflow: hidden; text-overflow: ellipsis; }
+.gnode.wt .subj { font-style: italic; }
+.gnode.on { background: var(--accent-subtle); }
+button.gnode.on:hover { background: var(--accent-subtle); }
+.gnode.on code { color: var(--accent); }
+.gnode.base, .gnode.more { color: var(--fg-muted); cursor: default; }
+.gnode.base.warn .subj { color: var(--warning); }
+.glane { position: absolute; left: 0; top: 0; height: 100%; pointer-events: none; overflow: visible; }
+.glane path { stroke: var(--fg-muted); fill: none; stroke-width: 1.5; }
+.glane path.stub { stroke-dasharray: 2 3; }
+/* the commit's dot: its review state (review.nodeState); the state text
+   beside it says the same without colour */
+.gdot {
+  position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box;
+  border: 1.5px solid var(--fg-muted); border-radius: var(--r-full); background: var(--bg-raised); pointer-events: none;
+}
+.gdot.gs-read { background: var(--success); border-color: var(--success); }
+.gdot.gs-partly { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, var(--bg-raised) 50%); }
+.gdot.gs-changed { border-color: var(--warning); background: var(--warning-subtle); }
+.gdot.gs-empty, .gdot.gs-unknown, .gdot.base { width: 6px; height: 6px; margin: -3px 0 0 -3px; border-color: var(--border); background: var(--border); }
+.gdot.sel { border-color: var(--accent); border-width: 2.5px; }
+.grefs { display: inline-flex; gap: var(--sp-1); min-width: 0; }
+.gref {
+  max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-1);
+  font: var(--fs-xs)/var(--lh-xs) var(--mono); color: var(--fg-muted); background: var(--bg-muted); border-radius: var(--r-sm);
+}
+.gref.current, .gref.head { color: var(--accent); background: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
+.gref.tag { color: var(--fg); }
+.gref.gmore.narrow { display: none; }
+.gstate { min-width: 3ch; text-align: right; font: var(--fs-xs)/var(--lh-xs) var(--mono); color: var(--fg-muted); }
+.gstate.gs-read { color: var(--success); }
+.gstate.gs-changed { color: var(--warning); padding: 0 var(--sp-1); border-radius: var(--r-sm); background: var(--warning-subtle); }
 
-.tree-head { padding: var(--sp-3) var(--sp-4) var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+/* the Files header and the view filter's note stay in view on a long tree */
+.tree-top { position: sticky; top: var(--stick-top); z-index: 4; background: var(--bg-subtle); }
+/* The count never shrinks to make room: when it and the controls
+   (.tree-ctl) don't fit on one row (a narrow pane, a long filter label),
+   the controls move to a row of their own, right-aligned, and wrap
+   within it rather than overflow the pane. */
+.tree-head { flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+#tree-total { flex: 1 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-ctl { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-1); flex: 0 1 auto; max-width: 100%; margin-left: auto; }
+.tree-ctl > .btn, .tree-ctl > .menu { flex: none; }
 #tree-total b { font-weight: 600; }
+/* Collapse all: two chevrons up; Expand all: two down (borders in
+   currentColor, so they show in forced colours) */
+.fold-ic { display: inline-flex; flex-direction: column; align-items: center; }
+.fold-ic .chev { transform: translateY(-1px) rotate(45deg); }
+.fold-ic .chev + .chev { margin-top: -2px; }
+.fold-ic.shut .chev { transform: translateY(2px) rotate(225deg); }
+#vfilter > button { height: 20px; }
+.tree-note { padding: 0 var(--sp-4) var(--sp-2); }
+.tree-note .btn { height: auto; padding: 0 2px; font-size: inherit; line-height: inherit; text-decoration: underline; }
+.tempty .btn { height: auto; padding: 0 2px; text-decoration: underline; }
+/* a file the filter hides, shown for its thread: dashed edge, not colour alone */
+.tfile.is-revealed { border-left: 2px dashed var(--fg-muted); padding-left: calc(var(--sp-3) + 16px + var(--sp-2) - 2px); }
 #tree-toggle { display: none; }
 #tree-filter { width: calc(100% - 2 * var(--sp-4)); margin: 0 var(--sp-4) var(--sp-2); }
 #tree { padding-bottom: var(--sp-4); container: tree / inline-size; }
@@ -434,6 +539,9 @@ body[data-max] .resizer { display: none; }
 .tfile:hover { background: var(--bg-muted); }
 .tname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
 .tfile.is-viewed .tname { color: var(--fg-subtle); }
+/* not viewed as it is now: • changed since viewed, ◐ partly viewed */
+.tmark { flex: none; font-size: var(--fs-sm); color: var(--warning); }
+.tmark.partly { color: var(--fg-muted); }
 /* a rename found by its old path: the name keeps its width, the hint takes what is left */
 .tname:has(+ .tfrom) { flex: 0 1 auto; }
 .tfrom { flex: 1 1 0; min-width: 0; display: flex; gap: .5ch; white-space: nowrap; font: var(--fs-xs)/var(--lh-xs) var(--mono); color: var(--fg-muted); }
@@ -669,14 +777,6 @@ body[data-max] .resizer { display: none; }
 .md .md-list { margin: var(--sp-1) 0; padding-left: var(--sp-5); }
 .md .md-list li { margin: var(--sp-1) 0; overflow-wrap: anywhere; }
 .md .md-list .md-list { margin: 0; }
-.c-live { padding: var(--sp-3) var(--sp-4); background: var(--claude-subtle); }
-.live-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.tools { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
-.stream { max-height: 260px; margin-top: var(--sp-2); overflow: auto; white-space: pre-wrap; }
-.unverified { margin-top: var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--warning); }
-.edited { margin-top: var(--sp-2); overflow-wrap: anywhere; }
-.edited .btn { margin-left: var(--sp-2); }
-.err-tail { max-height: 160px; margin: var(--sp-2) 0 0; overflow: auto; white-space: pre-wrap; font-size: var(--fs-sm); color: var(--danger); }
 .c-err { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); color: var(--danger); background: var(--danger-subtle); }
 .c-foot { padding: var(--sp-3) var(--sp-4); }
 /* sized to its text, or to its placeholder while empty (wrapped in a
@@ -689,7 +789,7 @@ body[data-max] .resizer { display: none; }
 #draft-slot, #unsent-slot { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border-muted); }
 #draft-slot:empty, #unsent-slot:empty { display: none; }
 
-/* --- footer: send / verify --- */
+/* --- footer: send --- */
 .pfoot {
   position: sticky; bottom: 0;
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2);
@@ -739,9 +839,34 @@ body[data-max] .resizer { display: none; }
 .kh-top .kh-close { flex: none; font-size: var(--fs-xl); line-height: 1; }
 .kh-cols { columns: 3 320px; column-gap: var(--sp-6); }
 .kh-cols section { break-inside: avoid; margin-bottom: var(--sp-4); }
-.kh-cols h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-muted); }
 .kh-row { display: grid; grid-template-columns: 110px 1fr; align-items: baseline; gap: var(--sp-3); padding: 2px 0; }
 .kh-keys { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* the essentials card: two columns of the keys a review needs; All keys
+   folds below it, with its search */
+.kh-box h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-muted); }
+.kh-ess { padding: var(--sp-3); margin-bottom: var(--sp-3); background: var(--bg-subtle); border: 1px solid var(--border-muted); border-radius: var(--r-md); }
+.kh-ess-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 var(--sp-5); }
+.kh-ess .kh-row { grid-template-columns: 90px 1fr; }
+.kh-all > summary { padding: var(--sp-1) 0; cursor: pointer; }
+.kh-find { margin: var(--sp-2) 0 var(--sp-3); }
+.kh-search { width: min(360px, 100%); }
+.kh-row[hidden], .kh-cols section[hidden] { display: none; }
+
+/* the controls' tooltips (tooltip.js): a label and its keys per row, then
+   the control's own line; never in the pointer's way */
+#vr-tip {
+  position: fixed; z-index: 120; max-width: min(340px, calc(100vw - 16px)); pointer-events: none;
+  padding: var(--sp-1) var(--sp-2); font: var(--fs-sm)/var(--lh-sm) var(--sans);
+  color: var(--fg); background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+}
+#vr-tip[hidden] { display: none; }
+.tip-row { display: flex; align-items: baseline; gap: var(--sp-3); }
+.tip-label { flex: 1 1 auto; min-width: 0; }
+.tip-where { color: var(--fg-muted); }
+.tip-keys { flex: none; display: flex; align-items: baseline; gap: var(--sp-1); }
+.tip-or { font-size: var(--fs-xs); color: var(--fg-muted); }
+.tip-detail { color: var(--fg-muted); white-space: pre-line; overflow-wrap: anywhere; }
+.tip-row + .tip-detail, .tip-row + .tip-row { margin-top: 2px; }
 
 /* --- status line (keys/hud.js): fixed to the bottom --- */
 #statusline {
@@ -813,31 +938,42 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
 /* Phone: one column, threads first; the page scrolls, the status line stays. */
 @media (max-width: 900px) {
   /* the page scrolls: a file jumped to lands below the sticky folder header */
-  /* the header stays (Refresh, the job bar, the server-down warning), and
+  /* the header stays (Refresh, the server-down warning), and
      the sticky heads sit under it */
-  :root { --stick-top: calc(var(--h-bar) + env(safe-area-inset-top, 0px)); }
+  /* the commit bar's nav row sticks under the header (--h-cbnav: its
+     height, commitbar.js), and the diff's sticky heads under both */
+  :root { --page-top: calc(var(--h-bar) + env(safe-area-inset-top, 0px)); --stick-top: calc(var(--page-top) + var(--h-cbnav, 0px)); }
   html { scroll-padding-top: calc(var(--stick-top) + var(--h-dhead)); }
   body { height: auto; overflow: auto; }
-  #top { position: sticky; top: 0; z-index: 30; height: var(--stick-top); padding-top: env(safe-area-inset-top, 0px); }
+  #top { position: sticky; top: 0; z-index: 30; height: var(--page-top); padding-top: env(safe-area-inset-top, 0px); }
   #main { display: flex; flex-direction: column; }
   #right { order: 1; overflow: visible; border-left: 0; border-bottom: 1px solid var(--border); }
   #left { order: 2; border-right: 0; border-bottom: 1px solid var(--border); }
   #left-scroll { overflow: visible; }
-  #center { order: 3; overflow: visible; }
+  #graph-box { max-height: 40vh; }
+  .hsplit { display: none; }
+  #commitbar { display: contents; }
+  .cb-nav { order: 3; position: sticky; top: var(--page-top); z-index: 20; padding: var(--sp-2) var(--sp-3); background: var(--bg); border-bottom: 1px solid var(--border); }
+  #commitbar.head-out .cb-mini { display: -webkit-box; }
+  .cb-head { order: 3; padding: 0 var(--sp-3) var(--sp-3); background: var(--bg); border-bottom: 1px solid var(--border); }
+  #center { order: 4; overflow: visible; }
   #files { padding: var(--sp-2) var(--sp-2) var(--sp-6); }
   .resizer, #style { display: none; }
   #tree-toggle { display: inline-flex; }
-  body.tree-shut #tree-filter, body.tree-shut #tree, body.tree-shut .tprefix { display: none; }
+  body.tree-shut #tree-filter, body.tree-shut #tree, body.tree-shut .tprefix, body.tree-shut #tree-note { display: none; }
   .pfoot { position: static; }
 }
 /* A narrow status line keeps the mode, cursor, thread and '? keys'. */
 @media (max-width: 640px) {
   .sl-win, .sl-hint { display: none; }
-  /* while the server is down the job bar keeps only its spinner and Stop,
-     and the warning wraps to two short lines rather than be cut */
-  .conn:not([hidden]) ~ .jobbar .jb-text { display: none; }
+  /* while the server is down the warning wraps to two short lines rather
+     than be cut */
   .conn { flex-shrink: 1; white-space: normal; padding-block: 2px; font-size: var(--fs-xs); line-height: 14px; border-radius: var(--r-md); }
   .kh-row { grid-template-columns: 88px 1fr; }
+  /* the commit graph: no dates, one ref chip and a count */
+  .gnode .gdate { display: none; }
+  .grefs .gref:not(.gmore):nth-child(n+2), .gref.gmore.wide { display: none; }
+  .gref.gmore.narrow { display: inline; }
 }
 
 /* ===== 11. forced colors ================================================ */
@@ -845,10 +981,33 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
    'chosen' and 'here' mark above; these redraw them in system colours. */
 @media (forced-colors: active) {
   /* chosen segments, menu choices, the open commit: filled as a selection */
-  .seg > button.on, .seg > button[aria-pressed="true"], .menu-list > .commit.on, .menu > summary.on {
+  .seg > button.on, .seg > button[aria-pressed="true"], .gnode.on, .menu > summary.on {
     forced-color-adjust: none; background: SelectedItem; color: SelectedItemText;
   }
-  .seg > button.on .n, .seg > button[aria-pressed="true"] .n, .menu-list > .commit.on code { color: inherit; }
+  .seg > button.on .n, .seg > button[aria-pressed="true"] .n, .gnode.on code { color: inherit; }
+  /* a selected row keeps author colours (forced-color-adjust is
+     inherited): its texts, chips and state in SelectedItemText, and its
+     fill on hover; its focus ring in a system colour */
+  .gnode.on .gstate, .gnode.on .gref, .gnode.on .gdate, .gnode.on .subj { color: inherit; background: transparent; }
+  .gnode.on .gref.current, .gnode.on .gref.head { box-shadow: none; }
+  button.gnode.on:hover { background: SelectedItem; }
+  button.gnode:focus-visible { outline-color: Highlight; }
+  .gnode.on:focus-visible { outline-color: SelectedItemText; }
+  /* the commit graph: lanes and dots in system colours (the state text
+     carries the meaning too); on the selected rows in SelectedItemText */
+  .glane, .gdot { forced-color-adjust: none; }
+  .glane path { stroke: CanvasText; }
+  .gdot { background: Canvas; border-color: CanvasText; }
+  .gdot.gs-read { background: CanvasText; border-color: CanvasText; }
+  .gdot.gs-partly { border-color: CanvasText; background: linear-gradient(90deg, CanvasText 50%, Canvas 50%); }
+  .gdot.gs-changed { background: Canvas; border: 1.5px dashed CanvasText; }
+  .gdot.gs-empty, .gdot.gs-unknown, .gdot.base { background: GrayText; border-color: GrayText; }
+  .gdot.sel { border-width: 2.5px; }
+  .gnode.on .glane path { stroke: SelectedItemText; }
+  .gnode.on .gdot { border-color: SelectedItemText; background: SelectedItem; }
+  .gnode.on .gdot.gs-read { background: SelectedItemText; }
+  .gnode.on .gdot.gs-partly { background: linear-gradient(90deg, SelectedItemText 50%, SelectedItem 50%); }
+  .gstate.gs-changed, .gref { border: 1px solid; }
   .seg > button.paused { border-color: CanvasText; }
   /* cursor rows and the focused window: an outline for the inset bars */
   .dhead.kcur, .fhead.kcur, .crow.cur, #tree .kcur { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -867,6 +1026,11 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
      matches their mark, badges and toasts an edge */
   .ml.hit { border-left: 2px solid Highlight; }
   mark { forced-color-adjust: none; background: Mark; color: MarkText; }
-  .badge, .conn, .jobbar { border: 1px solid; }
+  .badge, .conn { border: 1px solid; }
+  /* a file shown for its thread; an unavailable fold button */
+  .tfile.is-revealed { border-left-color: CanvasText; }
+  .btn[aria-disabled="true"] { color: GrayText; }
   .toast.err { border-width: 2px; }
+  #vr-tip { border: 1px solid CanvasText; }
+  #vr-tip kbd { border-color: CanvasText; }
 }

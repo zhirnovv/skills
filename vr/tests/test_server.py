@@ -9,7 +9,7 @@ import threading
 import time
 import unittest
 
-from vr import anchor, gitx, pin, server, store
+from vr import anchor, gitx, pin, server, store, viewed
 from vr.tests.test_gitx import commit, git, make_repo, write
 
 
@@ -184,12 +184,10 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((d["from"], d["to"], d["target"]), (head, head, head))
         st, d, _ = self.req("GET", self.q("/api/diff", mode="head"))
         self.assertNotIn("from", d)
+        self.assertNotIn("since", d)
+        # "since" (the removed Since Claude compare) is an unknown mode now.
         st, d, _ = self.req("GET", self.q("/api/diff", mode="since"))
-        self.assertEqual(st, 404)
-        tree = gitx.snapshot(self.repo)
-        self.srv.app.hub.set_since(self.repo, tree)
-        st, d, _ = self.req("GET", self.q("/api/diff", mode="since"))
-        self.assertEqual((st, d["base"], d["files"]), (200, tree, []))
+        self.assertEqual(st, 400)
         st, d, _ = self.req("GET", self.q("/api/diff", mode="bogus"))
         self.assertEqual(st, 400)
 
@@ -275,18 +273,16 @@ class ServerTest(unittest.TestCase):
             st, d, _ = self.req("POST", self.q("/api/threads"), b)
             self.assertEqual(st, 400, (b, d))
 
-    def test_ask_without_runner_and_jobs(self):
+    def test_ask_and_jobs_routes_are_gone(self):
         st, th, _ = self.req("POST", self.q("/api/threads"),
                              {"path": "dir/b.txt", "lines": [1, 1], "body": "q?"})
         st, d, _ = self.req("POST", self.q(f"/api/threads/{th['id']}/ask"), {"mode": "answer"})
-        if self.srv.app.runner() is None:
-            self.assertEqual(st, 501)
-        st, d, _ = self.req("POST", self.q(f"/api/threads/{th['id']}/ask"), {"mode": "x"})
-        self.assertEqual(st, 400)
-        self.srv.app.hub.publish({"type": "job", "job": {"id": "J1", "state": "done"}})
+        self.assertEqual(st, 404)
         st, d, _ = self.req("GET", "/api/jobs")
-        self.assertEqual(st, 200)
-        self.assertIn("jobs", d)
+        self.assertEqual(st, 404)
+        st, d, _ = self.req("POST", "/api/jobs/J1/stop", {})
+        self.assertEqual(st, 404)
+        self.assertFalse(hasattr(self.srv.app, "runner"))
 
     # --- SSE ---
     def test_sse_emits_on_thread_file_and_hub(self):
@@ -315,24 +311,20 @@ class ServerTest(unittest.TestCase):
         try:
             hello = read_until(lambda e: e["type"] == "hello")
             self.assertIn(b"text/event-stream", buf)
-            # the opening event states the since-Claude tree (null after a restart)
-            self.assertEqual(hello["since"], self.srv.app.hub.get_since(self.repo))
+            # the opening event names the viewed history's rev, nothing about Claude
+            self.assertEqual(set(hello), {"type", "wt", "viewedRev"})
             # a write made outside the server (CLI path) is seen by the stat watch
             store.Store(self.repo).apply(
                 {"op": "create", "path": "dir/b.txt", "lines": [1, 1], "body": "hi"}, "claude")
             read_until(lambda e: e == {"type": "changed", "what": "threads", "wt": self.repo})
-            # A job's state changes reach every worktree's stream (one runner
-            # queue); its text deltas and other events stay with their worktree.
-            self.srv.app.hub.publish({"type": "since", "wt": "/elsewhere", "tree": "T8"})
-            self.srv.app.hub.publish({"type": "job", "wt": "/elsewhere", "job_id": "J8", "text_delta": "D8"})
-            self.srv.app.hub.publish({"type": "job", "wt": "/elsewhere", "job": {"id": "J8"}})
-            self.srv.app.hub.publish({"type": "job", "wt": self.repo, "job_id": "J9", "text_delta": "D9"})
-            self.srv.app.hub.publish({"type": "job", "wt": self.repo, "job": {"id": "J9"}})
-            read_until(lambda e: e.get("job", {}).get("id") == "J9")
-            self.assertIn(b"J8", buf)
-            self.assertIn(b"D9", buf)
-            self.assertNotIn(b"T8", buf)
-            self.assertNotIn(b"D8", buf)
+            # A hub event for another worktree stays with it; one for this
+            # worktree, or for none, reaches the stream.
+            self.srv.app.hub.publish({"type": "changed", "what": "threads", "wt": "/elsewhere", "tag": "E8"})
+            self.srv.app.hub.publish({"type": "changed", "what": "refs", "tag": "A9"})
+            self.srv.app.hub.publish({"type": "changed", "what": "threads", "wt": self.repo, "tag": "W9"})
+            read_until(lambda e: e.get("tag") == "W9")
+            self.assertIn(b"A9", buf)
+            self.assertNotIn(b"E8", buf)
             # git change: index touched
             os.utime(gitx.git_path(self.repo, "index"))
             read_until(lambda e: e.get("what") == "git")
@@ -398,7 +390,7 @@ class ServerTest(unittest.TestCase):
         st2, body, _ = self.req("POST", f"/api/threads/{tid}/reopen", {"wt": self.repo})
         self.assertEqual((st, st2, body["error"]), (200, 409, f"{tid} is already open"))
 
-    def test_discard_needs_an_unpinned_thread_and_reply_waits_for_a_run(self):
+    def test_discard_needs_an_unpinned_thread(self):
         st_ = store.Store(self.repo)
         _, th, _ = self.req("POST", self.q("/api/threads"),
                             {"path": "dir/b.txt", "lines": [1, 1], "body": "keep me"})
@@ -408,32 +400,6 @@ class ServerTest(unittest.TestCase):
             st, d, _ = self.req("POST", f"/api/threads/{tid}/{route}", dict(body, wt=self.repo))
             self.assertEqual((st, d["error"]), (409, f"{tid} is pinned to its code: resolve it instead of clearing it"))
         self.assertEqual(st_.get(tid)["status"], "open")
-        # While a run reads the thread, a reply would be one Claude never sees.
-        from vr import runner
-        saved = runner.running_job
-        runner.running_job = lambda wt, t, queued=False: {"id": "J9", "state": "running"} if t == tid else None
-        try:
-            st, d, _ = self.req("POST", f"/api/threads/{tid}/reply", {"wt": self.repo, "body": "hi"})
-            self.assertEqual((st, d["error"], d["job"]),
-                             (409, f"Claude is answering {tid}; reply when the run ends", "J9"))
-            # Nor can it be closed or handed off: the run would answer a closed thread.
-            for route, verb in (("resolve", "resolve it"), ("discard", "clear it"), ("sent", "send it")):
-                st, d, _ = self.req("POST", f"/api/threads/{tid}/{route}", {"wt": self.repo})
-                self.assertEqual((st, d["error"]), (409, f"Claude is answering {tid}; {verb} when the run ends"))
-            st, d, _ = self.req("POST", "/api/threads/send-open", {"wt": self.repo})
-            self.assertNotIn(tid, d["sent"])
-        finally:
-            runner.running_job = saved
-        # A queued run holds back closing it, not a reply (the run reads it later).
-        # The refusal names what the run does: its mode, running or queued.
-        runner.running_job = lambda wt, t, queued=False: (
-            {"id": "J8", "state": "queued", "mode": "fix"} if t == tid and queued else None)
-        try:
-            st, d, _ = self.req("POST", f"/api/threads/{tid}/resolve", {"wt": self.repo})
-            self.assertEqual((st, d["error"]), (409, f"Claude is about to fix {tid}; resolve it when the run ends"))
-        finally:
-            runner.running_job = saved
-        self.assertEqual(st_.get(tid)["status"], "open")
         st, _, _ = self.req("POST", f"/api/threads/{tid}/reply", {"wt": self.repo, "body": "hi"})
         self.assertEqual(st, 200)
 
@@ -442,44 +408,30 @@ class ServerTest(unittest.TestCase):
         return next(t for t in d["threads"] if t["id"] == tid)
 
     def test_can_says_why_not_for_each_action(self):
-        from vr import runner
         _, th, _ = self.req("POST", self.q("/api/threads"),
                             {"path": "dir/b.txt", "lines": [1, 1], "body": "Rename this."})
         tid = th["id"]
+        self.assertEqual(server.ACTIONS, ("reply", "resolve", "discard", "send", "repin"))
         self.assertEqual(set(th["can"]), set(server.ACTIONS))  # write routes return it too
         can = self._thread(tid)["can"]
-        for a in ("reply", "resolve", "send", "repin", "answer", "fix"):
+        self.assertEqual(set(can), set(server.ACTIONS))
+        for a in ("reply", "resolve", "send", "repin"):
             self.assertIsNone(can[a], a)
         self.assertIn("pinned to its code", can["discard"])
-        self.assertIn("verify is for outdated threads", can["verify"])
-        self.assertIn("triage is for orphan and lost threads", can["triage"])
-        # A queued run holds closing and sending, not a reply; can names the run.
-        saved = runner.running_job
-        runner.running_job = lambda wt, t, queued=False: (
-            {"id": "J7", "state": "queued", "mode": "fix"} if t == tid and queued else None)
-        try:
-            can = self._thread(tid)["can"]
-        finally:
-            runner.running_job = saved
-        self.assertIsNone(can["reply"])
-        self.assertEqual(can["resolve"], f"Claude is about to fix {tid}; resolve it when the run ends")
-        self.assertEqual(can["send"], f"Claude is about to fix {tid}; send it when the run ends")
-        self.assertEqual(can["answer"], f"a job for {tid} is already queued (J7)")
-        # Resolved: a reply still goes in; nothing else that closes or asks.
+        # Resolved: a reply still goes in; nothing else that closes.
         self.req("POST", f"/api/threads/{tid}/resolve", {"wt": self.repo})
         can = self._thread(tid)["can"]
         self.assertIsNone(can["reply"])
         self.assertEqual(can["resolve"], f"{tid} is already resolved")
         self.assertEqual(can["discard"], f"{tid} is already resolved")
         self.assertEqual(can["send"], f"{tid} is resolved")
-        self.assertEqual(can["fix"], f"{tid} is resolved; reopen it first")
+        self.assertIsNone(self._thread(tid)["suggestCommit"])
         # The route and can agree: what can refuses is a 409 with that reason.
         st, d, _ = self.req("POST", f"/api/threads/{tid}/sent", {"wt": self.repo})
         self.assertEqual((st, d["error"]), (409, can["send"]))
 
-    def test_refusals_are_409_with_their_data(self):
+    def test_refusals_are_409(self):
         from unittest import mock
-        from vr import runner
         _, th, _ = self.req("POST", self.q("/api/threads"),
                             {"path": "dir/b.txt", "lines": [1, 1], "body": "Rename this."})
         tid = th["id"]
@@ -495,15 +447,6 @@ class ServerTest(unittest.TestCase):
         self.assertIn("past the end", d["error"])
         st, d, _ = self.req("POST", f"/api/threads/{tid}/repin", {"wt": self.repo, "lines": "x"})
         self.assertEqual(st, 400)
-        # runner refusals: why_not_ask, and the dirty guard (the one with force)
-        st, d, _ = self.req("POST", self.q(f"/api/threads/{tid}/ask"), {"mode": "verify"})
-        self.assertEqual((st, "force" in d), (409, False))
-        self.assertIn("verify is for outdated threads", d["error"])
-        with mock.patch.object(runner, "dirty_reason", return_value="dir/b.txt has uncommitted changes"):
-            st, d, _ = self.req("POST", self.q(f"/api/threads/{tid}/ask"), {"mode": "fix"})
-        self.assertEqual((st, d["error"], d["force"]), (409, "dir/b.txt has uncommitted changes", True))
-        self.assertFalse([j for j in runner.list_jobs() if j["thread_id"] == tid and j["wt"] == self.repo])
-
     # --- static ---
     def test_static(self):
         st, body, r = self.req("GET", "/")
@@ -519,9 +462,34 @@ class ServerTest(unittest.TestCase):
         st, _, _ = self.req("POST", "/", {}, xvr=True)
         self.assertEqual(st, 405)
 
+    def test_base_is_a_parameter_of_each_request(self):
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="head"))
+        self.assertEqual((st, d["baseRef"], d["baseFound"]), (200, "main", True))
+        self.assertIn("a.go", [f["path"] for f in d["files"]])
+        # Against feat itself: HEAD is the merge-base, nothing to show.
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="head", baseRef="feat"))
+        self.assertEqual((st, d["baseRef"], d["files"]), (200, "feat", []))
+        st, lg, _ = self.req("GET", self.q("/api/log", baseRef="feat"))
+        self.assertEqual((lg["baseRef"], lg["commits"]), ("feat", []))
+        st, g, _ = self.req("GET", self.q("/api/graph", baseRef="feat"))
+        self.assertEqual(g["baseRef"], "feat")
+        # It never leaks into the next request.
+        st, d, _ = self.req("GET", self.q("/api/log"))
+        self.assertEqual((d["baseRef"], len(d["commits"])), ("main", 1))
+        # Unknown: the root commit, said so.
+        st, d, _ = self.req("GET", self.q("/api/log", baseRef="nope"))
+        self.assertEqual((st, d["baseRef"], d["baseFound"]), (200, "nope", False))
+        # Option-like or with spaces: refused.
+        for bad in ("-x", "a b"):
+            st, d, _ = self.req("GET", self.q("/api/log", baseRef=bad))
+            self.assertEqual(st, 400, bad)
+            self.assertIn("bad base", d["error"])
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_refs(self):
+        st, d, _ = self.req("GET", self.q("/api/refs", baseRef="feat"))
+        self.assertEqual(st, 200)
+        self.assertEqual((d["default"], d["baseRef"]), ("main", "feat"))
+        self.assertEqual(sorted(d["refs"]), ["feat", "main"])
 
 
 class DiffEdgeTest(unittest.TestCase):
@@ -669,9 +637,8 @@ class RepoStateTest(unittest.TestCase):
         with self.assertRaisesRegex(store.StateError, "not repinned: a merge is in progress"):
             pin.repin(self.st, self.st.get(self.th["id"]), "user", lines=[1, 1])
         self.assertEqual(pin.why_not_discard(self.repo, self.st.get(self.th["id"])), "Not cleared: " + held)
-        from vr import runner
-        self.assertIn(held, runner.why_not_ask(self.repo, self.st.get(self.th["id"]), "triage"))
-        self.assertEqual(runner.why_not_ask(self.repo, self.st.get(self.th["id"]), "answer"), "")
+        self.assertIn(held, server.why_not(self.repo, self.st.get(self.th["id"]), "repin"))
+        self.assertEqual(server.why_not(self.repo, self.st.get(self.th["id"]), "reply"), "")
         git(self.repo, "merge", "--abort")
         self.assertIsNone(gitx.repo_state(self.repo))
 
@@ -720,7 +687,7 @@ class ClearLostTest(unittest.TestCase):
         st = store.Store(self.repo)
         new = lambda path, n: st.apply({"op": "create", "anchor": anchor.capture(self.repo, path, [n, n]),
                                         "body": "Look."}, "user")["id"]
-        self.lost, self.lost_busy = new("a.go", 1), new("a.go", 2)
+        self.lost, self.lost2 = new("a.go", 1), new("a.go", 2)
         self.orphan = new("b.go", 1)
         # Amend: the feat commit leaves history; a.go's code is gone, b.go's is not.
         write(self.repo, "a.go", "rewritten\n")
@@ -747,27 +714,401 @@ class ClearLostTest(unittest.TestCase):
         c.close()
         return r.status, d
 
-    def test_clears_only_lost_threads_without_a_run(self):
+    def test_clears_only_lost_threads(self):
         from unittest import mock
-        from vr import runner
         st = store.Store(self.repo)
         pins = {t["id"]: pin.pin_of(self.repo, t) for t in st.list()}
-        self.assertEqual(pins, {self.lost: "lost", self.lost_busy: "lost",
+        self.assertEqual(pins, {self.lost: "lost", self.lost2: "lost",
                                 self.orphan: "orphan", self.pinned: "pinned"})
         held = "a merge is in progress, so pin states are provisional until it is finished or aborted"
         with mock.patch.object(pin, "why_held", return_value=held):
             self.assertEqual(self.post("/api/threads/clear-lost", {"wt": self.repo}),
                              (409, {"error": f"Nothing cleared: {held}"}))
-        busy = lambda wt, t, queued=False: {"id": "J1", "state": "queued", "mode": "triage"} \
-            if t == self.lost_busy and queued else None
-        with mock.patch.object(runner, "running_job", busy):
-            self.assertEqual(self.post("/api/threads/clear-lost", {"wt": self.repo}),
-                             (200, {"cleared": [self.lost]}))
-        th = st.get(self.lost)
-        self.assertEqual((th["status"], th["resolution"]["kind"]), ("resolved", "discarded"))
-        self.assertEqual([t["status"] for t in map(st.get, (self.lost_busy, self.orphan, self.pinned))],
-                         ["open"] * 3)
-        # Repeated: nothing left but the one the run held back, now free.
         self.assertEqual(self.post("/api/threads/clear-lost", {"wt": self.repo}),
-                         (200, {"cleared": [self.lost_busy]}))
+                         (200, {"cleared": sorted([self.lost, self.lost2])}))
+        for tid in (self.lost, self.lost2):
+            th = st.get(tid)
+            self.assertEqual((th["status"], th["resolution"]["kind"]), ("resolved", "discarded"))
+        self.assertEqual([t["status"] for t in map(st.get, (self.orphan, self.pinned))], ["open"] * 2)
+        # Repeated: nothing left to clear.
         self.assertEqual(self.post("/api/threads/clear-lost", {"wt": self.repo}), (200, {"cleared": []}))
+
+
+    def test_suggest_commit_only_for_open_threads(self):
+        # thread_view's hint walks commits only for an open thread whose code changed.
+        st = store.Store(self.repo)
+        write(self.repo, "keep.go", "k1 edited\nk2\n")
+        live = pin.live_targets(self.repo)
+        tv = lambda: server.thread_view(self.repo, st.get(self.pinned), live["new"], live["old"],
+                                        "tree", live, "")
+        self.assertEqual(tv()["suggestCommit"], "worktree")
+        st.apply({"op": "resolve", "thread": self.pinned, "kind": "code-change"}, "user")
+        self.assertIsNone(tv()["suggestCommit"])
+
+    def test_repin_auto_repins_orphans_and_publishes(self):
+        q = self.srv.app.hub.subscribe()
+        self.addCleanup(self.srv.app.hub.unsubscribe, q)
+        self.assertEqual(self.post("/api/threads/repin-auto", {"wt": self.repo}),
+                         (200, {"repinned": [self.orphan], "failed": []}))
+        self.assertEqual(pin.pin_of(self.repo, store.Store(self.repo).get(self.orphan)), "pinned")
+        self.assertEqual(q.get(timeout=2), {"type": "changed", "what": "threads", "wt": self.repo})
+        self.assertEqual(self.post("/api/threads/repin-auto", {"wt": self.repo}), (200, {"repinned": [], "failed": []}))
+        self.assertTrue(q.empty())
+
+
+class ViewedServerTest(unittest.TestCase):
+    """/api/graph, GET/POST /api/viewed, review fields in /api/diff, and
+    the viewed/refs events."""
+
+    def setUp(self):
+        gitx.clear_caches()
+        self.archive = tempfile.mkdtemp(prefix="vr-arch-")
+        self._env = {k: os.environ.get(k) for k in ("VR_ARCHIVE_DIR", "VR_BASE")}
+        os.environ["VR_ARCHIVE_DIR"] = self.archive
+        os.environ["VR_BASE"] = "main"
+        t = 1_700_000_000
+        self.repo = make_repo({"a.go": "".join(f"line {i}\n" for i in range(1, 21)), "b.txt": "b\n",
+                               ".gitignore": "/project\n"})
+        main = gitx.head(self.repo)
+        git(self.repo, "checkout", "-q", "-b", "feat")
+        self.c1 = commit(self.repo, {"a.go": "top\n" + "".join(f"line {i}\n" for i in range(1, 21))},
+                         "c1", when=t + 10)
+        self.c2 = commit(self.repo, {"b.txt": "bee\n"}, "c2", when=t + 20)
+        git(self.repo, "checkout", "-q", "-b", "side", main)
+        self.s1 = commit(self.repo, {"s.txt": "s\n"}, "s1", when=t + 30)
+        git(self.repo, "checkout", "-q", "feat")
+        write(self.repo, "a.go", "edited\n")
+        self.srv = server.make_server("127.0.0.1", 0, repo=self.repo, ui_dir=self.archive, poll=0.1)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05},
+                         daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        shutil.rmtree(self.archive, ignore_errors=True)
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    req = ServerTest.req
+
+    def q(self, route, **kw):
+        from urllib.parse import urlencode
+        kw.setdefault("wt", self.repo)
+        return f"{route}?{urlencode(kw)}"
+
+    def post(self, body, xvr=True):
+        body = dict({"wt": self.repo, "mark": True, "client": "tab1", "view": {"mode": "head"}}, **body)
+        return self.req("POST", "/api/viewed", body, xvr=xvr)
+
+    def test_graph_shape(self):
+        st, g, _ = self.req("GET", self.q("/api/graph"))
+        self.assertEqual(st, 200, g)
+        for k in ("wt", "baseRef", "baseFound", "base", "head", "branch", "rev", "truncated",
+                  "hidden", "baseRefs", "worktree", "nodes"):
+            self.assertIn(k, g)
+        self.assertEqual([n["sha"] for n in g["nodes"]], [self.c2, self.c1])
+        self.assertEqual(g["branch"], "feat")
+        self.assertEqual(g["baseRefs"], [{"name": "main", "kind": "branch"}])
+        top = g["nodes"][0]
+        self.assertEqual(top["refs"], [{"name": "HEAD", "kind": "head"}, {"name": "feat", "kind": "current"}])
+        for k in ("sha", "short", "parents", "subject", "body", "author", "date", "aid", "merge", "refs", "units"):
+            self.assertIn(k, top)
+        u = top["units"][0]
+        self.assertEqual(set(u), {"path", "oldPath", "status", "pid", "seen", "n", "rb", "via", "adopt"})
+        self.assertEqual(u["path"], "b.txt")
+        self.assertEqual([x["path"] for x in g["worktree"]["units"]], ["a.go"])
+        self.assertTrue(g["worktreeChecked"])
+        # a reload for moved refs skips the snapshot
+        st, g2, _ = self.req("GET", self.q("/api/graph", uncommitted="0"))
+        self.assertEqual(st, 200, g2)
+        self.assertFalse(g2["worktreeChecked"])
+        self.assertIsNone(g2["worktree"])
+        self.assertEqual([n["sha"] for n in g2["nodes"]], [self.c2, self.c1])
+        # an octopus merge has unknown units
+        git(self.repo, "stash", "-q")
+        git(self.repo, "checkout", "-q", "-b", "o1", "main")
+        commit(self.repo, {"o1": "1\n"}, "o1")
+        git(self.repo, "checkout", "-q", "feat")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "oct", "side", "o1")
+        st, g, _ = self.req("GET", self.q("/api/graph"))
+        self.assertTrue(g["nodes"][0]["merge"])
+        self.assertIsNone(g["nodes"][0]["units"])
+        self.assertIsNone(g["worktree"])
+        # a deleted worktree is 410
+        wt2 = self.repo + "-gone"
+        git(self.repo, "worktree", "add", "-q", "-b", "gone", wt2)
+        shutil.rmtree(wt2)
+        st, body, _ = self.req("GET", self.q("/api/graph", wt=wt2))
+        self.assertEqual(st, 410, body)
+
+    def test_post_viewed_validation(self):
+        pid = "a" * 40
+        st, _, _ = self.post({"keys": [{"path": "a.go", "pid": pid}]}, xvr=False)
+        self.assertEqual(st, 403)
+        for body, msg in (({"keys": []}, "keys must be a non-empty list"),
+                          ({"keys": "x"}, "keys must be a non-empty list"),
+                          ({"keys": [{"path": "", "pid": pid}]}, "bad path"),
+                          ({"keys": [{"path": "a\0b", "pid": pid}]}, "bad path"),
+                          ({"keys": [{"path": "a.go", "pid": "nope"}]}, "bad pid 'nope'"),
+                          ({"keys": [{"path": "a.go", "pid": pid, "unit": "abc"}]}, "bad unit 'abc'"),
+                          ({"keys": [{"path": "a.go", "pid": pid}], "view": {"mode": "x"}}, "bad view mode 'x'"),
+                          ({"keys": [{"path": "a.go", "pid": pid}], "view": {"mode": "commits", "from": "abc"}},
+                           "bad view end 'abc'"),
+                          ({"keys": [{"path": "a.go", "pid": pid}], "client": "a b"}, "bad client"),
+                          ({"keys": [{"path": "a.go", "pid": pid}], "mark": "yes"}, "mark must be true or false"),
+                          ({"keys": [{"path": "a.go", "pid": pid, "unit": "f" * 40}]},
+                           "unknown commit 'fffffff' (unit)"),
+                          ({"keys": [{"path": f"p{i}", "pid": pid} for i in range(5001)]},
+                           "too many keys (max 5000)")):
+            st, d, _ = self.post(body)
+            self.assertEqual((st, d.get("error")), (400, msg), body if len(str(body)) < 300 else msg)
+        self.assertEqual(viewed.load(self.repo).rev, 0)
+        # duplicates are written once, the entry with a unit winning
+        st, d, _ = self.post({"keys": [{"path": "a.go", "pid": pid}, {"path": "a.go", "pid": pid, "unit": self.c1},
+                                       {"path": "b.txt", "pid": "b:" + pid}]})
+        self.assertEqual((st, d), (200, {"n0": 1, "rev": 2, "n": 2}))
+        with open(viewed.log_path(gitx.git_common_dir(self.repo))) as f:
+            evs = [json.loads(x) for x in f]
+        self.assertEqual(evs[0]["ctx"]["unit"], self.c1)
+        self.assertEqual(evs[0]["ctx"]["branch"], "feat")
+        self.assertEqual(len(evs[0]["ctx"]["aid"]), 16)
+        self.assertNotIn("core", evs[0]["ctx"])  # the pid is not c1's unit
+        self.assertEqual(evs[1]["ctx"]["view"], "head")
+
+    def test_diff_review_fields_and_get_viewed(self):
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="head"))
+        self.assertEqual(st, 200, d)
+        self.assertEqual(d["viewedRev"], 0)
+        a = {f["path"]: f for f in d["files"]}["a.go"]
+        self.assertRegex(a["pid"], r"^[0-9a-f]{40}$")
+        self.assertNotIn("core", a)
+        self.assertEqual([p["unit"] for p in a["review"]["pieces"]], [self.c1])
+        # one commit: one piece, its unit, the own key
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="commits", **{"from": self.c1}))
+        r = d["files"][0]["review"]
+        self.assertEqual(r["unit"], self.c1)
+        self.assertEqual([(p["unit"], p["pid"]) for p in r["pieces"]], [(self.c1, r["pid"])])
+        # mark it; GET /api/viewed has the same review facts as /api/diff
+        st, res, _ = self.post({"keys": [{"path": "a.go", "pid": r["pid"], "unit": self.c1}],
+                                "view": {"mode": "commits", "from": self.c1, "to": self.c1}})
+        self.assertEqual(st, 200, res)
+        for mode in ("head", "worktree"):
+            st, d, _ = self.req("GET", self.q("/api/diff", mode=mode))
+            st, v, _ = self.req("GET", self.q("/api/viewed", mode=mode))
+            self.assertEqual(st, 200, v)
+            self.assertEqual(v["rev"], 1)
+            self.assertEqual(d["viewedRev"], 1)
+            self.assertEqual(v["files"], [{"path": f["path"], "pid": f["pid"], "review": f["review"]}
+                                          for f in d["files"]])
+        head = {f["path"]: f["review"] for f in d["files"]}
+        self.assertTrue(head["a.go"]["pieces"][-1]["seen"])  # c1's piece, newest first after worktree
+        self.assertEqual(head["a.go"]["pieces"][0]["unit"], "worktree")
+        # path=: no ids, no review
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="head", path="a.go"))
+        self.assertNotIn("review", d["files"][0])
+        self.assertNotIn("pid", d["files"][0])
+
+    def test_diff_commits_with_worktree_ends(self):
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="commits", **{"from": "worktree", "to": self.c2}))
+        self.assertEqual(st, 200, d)
+        self.assertEqual((d["from"], d["to"]), (self.c2, "worktree"))  # literal, worktree newest
+        self.assertEqual(d["base"], gitx.rev_parse(self.repo, self.c1))
+        self.assertEqual({f["path"] for f in d["files"]}, {"a.go", "b.txt"})
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="commits", **{"from": "worktree", "to": "worktree"}))
+        self.assertEqual((d["from"], d["to"], d["base"]), ("worktree", "worktree", self.c2))
+        self.assertEqual([f["path"] for f in d["files"]], ["a.go"])
+        self.assertEqual(d["files"][0]["review"]["unit"], "worktree")
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="commits", **{"from": self.s1, "to": self.c2}))
+        self.assertEqual(st, 400)
+        self.assertIn("is not on feat", d["error"])
+
+    def test_unmerged_marked_with_to_worktree(self):
+        git(self.repo, "checkout", "-q", "--", "a.go")
+        git(self.repo, "checkout", "-q", "-b", "other", "main")
+        commit(self.repo, {"b.txt": "other\n"}, "o")
+        git(self.repo, "checkout", "-q", "feat")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(self.repo, "merge", "-q", "other")
+        st, d, _ = self.req("GET", self.q("/api/diff", mode="commits", **{"from": self.c2, "to": "worktree"}))
+        self.assertEqual(st, 200, d)
+        self.assertEqual({f["path"]: f["status"] for f in d["files"]}["b.txt"], "unmerged")
+
+    def test_sse_viewed_and_refs_events(self):
+        from urllib.parse import quote
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        s.sendall(f"GET /api/events?wt={quote(self.repo)} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        buf = b""
+
+        def events():
+            return [json.loads(l[6:]) for l in buf.decode().splitlines() if l.startswith("data: ")]
+
+        def read_until(pred, deadline=5):
+            nonlocal buf
+            end = time.monotonic() + deadline
+            while time.monotonic() < end:
+                hit = [e for e in events() if pred(e)]
+                if hit:
+                    return hit
+                try:
+                    chunk = s.recv(4096)
+                except socket.timeout:
+                    continue
+                if not chunk:
+                    break
+                buf += chunk
+            self.fail(f"no matching event in {buf!r}")
+
+        try:
+            hello = read_until(lambda e: e["type"] == "hello")[0]
+            self.assertEqual(hello["viewedRev"], 0)
+            pid = "a" * 40
+            st, res, _ = self.post({"keys": [{"path": "a.go", "pid": pid}]})
+            self.assertEqual(res["rev"], 1)
+            ev = read_until(lambda e: e.get("what") == "viewed")[0]
+            self.assertEqual(ev, {"type": "changed", "what": "viewed", "rev": 1, "from": 1,
+                                  "client": "tab1", "keys": [["a.go", pid, "mark"]]})
+            # another process's append arrives through the poll, with its keys
+            viewed.append(None, "unmark", [{"path": "b.txt", "pid": pid}], lambda k: {},
+                          common=gitx.git_common_dir(self.repo))
+            ev = read_until(lambda e: e.get("what") == "viewed" and e["rev"] == 2)[0]
+            self.assertEqual(ev["keys"], [["b.txt", pid, "unmark"]])
+            self.assertNotIn("client", ev)
+            time.sleep(0.4)
+            read_until(lambda e: e["type"] == "hello")
+            self.assertEqual(len([e for e in events() if e.get("what") == "viewed"]), 2)  # each rev once
+            git(self.repo, "tag", "x1")
+            read_until(lambda e: e.get("what") == "refs")
+            n = len([e for e in events() if e.get("what") == "refs"])
+            git(self.repo, "update-ref", "refs/remotes/origin/feat", self.c1)
+            read_until(lambda e: len([x for x in events() if x.get("what") == "refs"]) > n)
+        finally:
+            s.close()
+
+
+    def test_sse_viewed_gap_is_replayed(self):
+        # An event that does not follow on from what the stream sent (another
+        # process's append the poll has not seen yet, or writers publishing
+        # out of order) goes out as a replay from the log.
+        from urllib.parse import quote
+        self.srv.app.poll = 30  # no poll during the test
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        s.sendall(f"GET /api/events?wt={quote(self.repo)} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        buf = b""
+
+        def events():
+            return [json.loads(l[6:]) for l in buf.decode().splitlines() if l.startswith("data: ")]
+
+        def read_until(pred, deadline=5):
+            nonlocal buf
+            end = time.monotonic() + deadline
+            while time.monotonic() < end:
+                hit = [e for e in events() if pred(e)]
+                if hit:
+                    return hit
+                try:
+                    chunk = s.recv(4096)
+                except socket.timeout:
+                    continue
+                if not chunk:
+                    break
+                buf += chunk
+            self.fail(f"no matching event in {buf!r}")
+
+        pid = "a" * 40
+        common = gitx.git_common_dir(self.repo)
+        try:
+            read_until(lambda e: e["type"] == "hello")
+            viewed.append(None, "mark", [{"path": "x.go", "pid": pid}], lambda k: {}, common=common)
+            st, res, _ = self.post({"keys": [{"path": "a.go", "pid": pid}]})
+            self.assertEqual((res["n0"], res["rev"]), (2, 2))
+            ev = read_until(lambda e: e.get("what") == "viewed")[0]
+            self.assertEqual((ev["from"], ev["rev"]), (1, 2))
+            self.assertEqual(ev["keys"], [["x.go", pid, "mark"], ["a.go", pid, "mark"]])
+            self.assertNotIn("client", ev)  # mixed writers: every page applies it
+            # rev 4 published before rev 3: 3 is in the replay, and its own
+            # late event is not sent again
+            viewed.append(None, "mark", [{"path": "y.go", "pid": pid}], lambda k: {}, common=common)
+            viewed.append(None, "mark", [{"path": "z.go", "pid": pid}], lambda k: {}, common=common)
+            self.srv.app.hub.publish({"type": "changed", "what": "viewed", "rev": 4, "from": 4,
+                                      "client": "tab9", "keys": [["z.go", pid, "mark"]]})
+            self.srv.app.hub.publish({"type": "changed", "what": "viewed", "rev": 3, "from": 3,
+                                      "client": "tab8", "keys": [["y.go", pid, "mark"]]})
+            ev = read_until(lambda e: e.get("what") == "viewed" and e["rev"] == 4)[0]
+            self.assertEqual(ev["from"], 3)
+            self.assertEqual([k[0] for k in ev["keys"]], ["y.go", "z.go"])
+            time.sleep(0.3)
+            read_until(lambda e: e["type"] == "hello")
+            self.assertEqual([e["rev"] for e in events() if e.get("what") == "viewed"], [2, 4])
+        finally:
+            s.close()
+
+
+class CommitRangeTest(unittest.TestCase):
+    """commit_range / commits_view with worktree ends and unrelated commits."""
+
+    def setUp(self):
+        self._base = os.environ.get("VR_BASE")
+        os.environ["VR_BASE"] = "main"
+        self.repo = make_repo({"x.txt": "x\n"})
+        git(self.repo, "checkout", "-q", "-b", "feat")
+        self.c1 = commit(self.repo, {"a": "1\n"})
+        git(self.repo, "checkout", "-q", "-b", "s")
+        self.s1 = commit(self.repo, {"s": "1\n"})
+        git(self.repo, "checkout", "-q", "feat")
+        self.c2 = commit(self.repo, {"b": "1\n"})
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "M", "s")
+        self.m = gitx.head(self.repo)
+
+    def tearDown(self):
+        if self._base is None:
+            os.environ.pop("VR_BASE", None)
+        else:
+            os.environ["VR_BASE"] = self._base
+
+    def test_siblings_are_refused(self):
+        with self.assertRaisesRegex(server.ApiError, "are not on one line of history") as cm:
+            server.commit_range(self.repo, self.s1, self.c2)
+        self.assertEqual(cm.exception.code, 400)
+        self.assertEqual(server.commit_range(self.repo, self.m, self.s1), (self.s1, self.m))
+
+    def test_worktree_ends(self):
+        W = gitx.WORKTREE
+        self.assertEqual(server.commit_range(self.repo, self.c1, W), (self.c1, W))
+        self.assertEqual(server.commit_range(self.repo, W, self.c1), (self.c1, W))
+        self.assertEqual(server.commit_range(self.repo, self.s1, W), (self.s1, W))
+        write(self.repo, "a", "2\n")
+        frm, to, base, target = server.commits_view(self.repo, W, W)
+        self.assertEqual((frm, to, base), (W, W, self.m))
+        self.assertEqual(target, gitx.snapshot(self.repo))
+        frm, to, base, target = server.commits_view(self.repo, self.c2, W)
+        self.assertEqual(base, self.c1)
+
+    def test_concurrent_snapshots_run_one_add(self):
+        from unittest import mock
+        real, adds, gate = gitx.run, [], threading.Event()
+
+        def slow(wt, args, **kw):
+            if args[:2] == ["add", "-A"]:
+                adds.append(1)
+                gate.wait(2)
+            return real(wt, args, **kw)
+        out = []
+        with mock.patch.object(gitx, "run", slow):
+            ts = [threading.Thread(target=lambda: out.append(gitx.snapshot(self.repo))) for _ in range(4)]
+            for t in ts:
+                t.start()
+            time.sleep(0.3)
+            gate.set()
+            for t in ts:
+                t.join(5)
+        self.assertEqual(len(adds), 1)
+        self.assertEqual(len(set(out)), 1)
+        self.assertEqual(len(out), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

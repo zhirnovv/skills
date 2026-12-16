@@ -5,18 +5,20 @@
 import { $, clamp, scrollIntoPaneY, paneView, editable } from '../dom.js';
 import { lineKey, annSide } from '../fmt.js';
 import { S } from '../state.js';
+import { fallbackIndex } from '../viewfilter.js';
 import { FILTERS, whyNoCode, visibleThreads, fileOfThread } from '../model.js';
 import { toast } from '../toast.js';
 import { revealFile, scrollToFile } from '../files.js';
 import { foldFromTree, treeQuery } from '../tree.js';
 import { card, openThread, renderPanel, setFilter } from '../panel.js';
-import { resolveThread, askThread, threadAction } from '../actions.js';
-import { setCompare, openCommitPicker } from '../controls.js';
+import { resolveThread, threadAction } from '../actions.js';
+import { setCompare, focusGraph } from '../controls.js';
 import { closeDraft, draftText } from '../composer.js';
 import { PANE, applyLayout, paneShown, setPane, setMax } from '../layout.js';
 import { K, L, WIN_ORDER, winOf } from './state.js';
 import { diffRows, curRow, noRows, setCursor, diffMove, rel, gotoLine, halfPageDiff, foldFile, foldFolder, exitVisual, fileRow } from './cursor.js';
 import { status, toggleHelp } from './hud.js';
+import { tipText } from '../tooltip.js';
 
 // --- the tree -----------------------------------------------------------------------
 
@@ -57,7 +59,7 @@ export function paintTree(scroll) {
 // keeping the row clear of the sticky header.
 function scrollTreeTo(b) {
   const pane = $('#left-scroll');
-  const head = pane.querySelector('.phead');
+  const head = pane.querySelector('.tree-top'); // the Files header and its note, sticky
   scrollIntoPaneY(pane, b, 'nearest', 'auto', { top: (head ? head.offsetHeight : 0) + 8, bottom: 8, margin: b.getBoundingClientRect().height });
 }
 
@@ -76,6 +78,28 @@ export function followTree(ref) {
   K.treeKey = b.dataset.k;
   K.treeIdx = btns.indexOf(b);
   paintTree(scroll);
+}
+
+// Before the view filter hides files: a tree cursor on a row about to go
+// moves to the nearest row that stays (cursor.filterFallback calls it).
+export function treeFallback(hides) {
+  const btns = treeButtons();
+  if (!btns.length) return;
+  const keep = btns.map((b) => {
+    const k = b.dataset.k;
+    if (k.startsWith('f:')) {
+      const f = S.byPath.get(k.slice(2));
+      return !!f && !hides(f);
+    }
+    const d = S.folders && S.folders.get(k.slice(2));
+    return !!d && d.files.some((f) => !hides(f));
+  });
+  const i = treeIndex(btns);
+  if (keep[i]) return;
+  const j = fallbackIndex(keep, i);
+  if (j < 0) return;
+  K.treeKey = btns[j].dataset.k;
+  K.treeIdx = j;
 }
 
 function treeMove(fn) {
@@ -104,7 +128,8 @@ function treeItem() {
 
 // Why the tree has no row to act on (the status line shows it too).
 export function noFiles() {
-  return treeQuery() ? 'No files match the filter' : 'No files in this view';
+  if (treeQuery()) return 'No files match the filter';
+  return 'No files in this view';
 }
 
 // The tree cursor's item for a verb; none toasts why.
@@ -146,7 +171,7 @@ export function treeRight() {
   const it = treeTarget();
   if (!it) return;
   if (it.dir) {
-    if (!(it.dir.collapsed && foldFromTree(it.dir, false))) treeMove((b, i) => i + 1);
+    if (!(it.dir.treeShut && foldFromTree(it.dir, false))) treeMove((b, i) => i + 1);
     return;
   }
   treeOpen(true);
@@ -347,16 +372,6 @@ export function resolve(kind) {
   withThread((t) => threadAction(t, 'resolve', () => resolveThread(t.id, kind)));
 }
 
-// The toast follows the server's answer: success only once the job is
-// queued; a refusal (e.g. the dirty-file guard) toasts, and the card shows
-// it in view, with 'Fix anyway' where that applies.
-export function ask(mode) {
-  withThread((t) => threadAction(t, mode, () => {
-    showThread(t); // so the live stream shows
-    askThread(t.id, mode);
-  }));
-}
-
 export function toggleView() {
   withThread((t, c) => {
     const why = whyNoCode(t);
@@ -375,11 +390,11 @@ export function cycleFilter(d) {
 }
 
 // The key presses the mode's button: a disabled one (no worktree to
-// compare) toasts its tooltip.
+// compare) toasts its tooltip. 'commits' focuses the graph (<Space>cc).
 export function compare(mode) {
-  const b = mode === 'commits' ? $('#commits-sum') : $(`#compare button[data-mode="${mode}"]`);
-  if (b.disabled || b.getAttribute('aria-disabled') === 'true') return toast(b.title);
-  if (mode === 'commits') return openCommitPicker();
+  const b = $(`#compare button[data-mode="${mode === 'commits' ? 'worktree' : mode}"]`);
+  if (b.disabled) return toast(tipText(b));
+  if (mode === 'commits') return focusGraph();
   setCompare(mode);
 }
 

@@ -8,14 +8,12 @@ import { pinOf, PIN_TEXT, KIND_LABEL } from './model.js';
 
 // tone: neutral | accent | success | warning | danger | claude | me.
 // outline: a hairline instead of a fill (anchor states, 'not in this diff').
-// count: the round count shape. mono: code-ish text (tool calls, costs).
-// cut: free text of any length (a tool call), one line with an ellipsis.
-export function badge(text, tone = 'neutral', { outline = false, count = false, mono = false, cut = false, title } = {}) {
+// count: the round count shape. mono: code-ish text (a legacy run id).
+export function badge(text, tone = 'neutral', { outline = false, count = false, mono = false, title } = {}) {
   const cls = ['badge', 'tone-' + tone];
   if (outline) cls.push('badge--outline');
   if (count) cls.push('badge--count');
   if (mono) cls.push('badge--mono');
-  if (cut) cls.push('badge--text');
   return h('span', { class: cls.join(' '), title }, text);
 }
 

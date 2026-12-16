@@ -10,6 +10,7 @@ import { loadThreads } from './data.js';
 import { renderFile } from './files.js';
 import { paintRanges } from './ranges.js';
 import { openThread, revealInPanel } from './panel.js';
+import { setTip } from './tooltip.js';
 import { setPane, setMax } from './layout.js';
 
 let draftNode = null;
@@ -151,7 +152,7 @@ function buildDraft(text) {
       d.stale ? h('div', { class: 'c-err', role: 'alert' }, 'These lines changed in the new diff. Select the lines again to comment; your text stays.') : null,
       h('div', { class: 'c-foot' }, ta,
         h('div', { class: 'c-btns' },
-          h('button', { class: 'btn primary sm draft-save', onclick: () => submitDraft(ta) }, 'Comment'),
+          h('button', { class: 'btn primary sm draft-save', 'data-action': 'draft.send', onclick: () => submitDraft(ta) }, 'Comment'),
           h('button', { class: 'btn sm', onclick: () => closeDraft() }, 'Cancel')))));
   syncDraft(node, d);
   return node;
@@ -168,7 +169,7 @@ function syncDraft(node, d) {
   for (const b of node.querySelectorAll('button')) b.disabled = !!d.saving;
   save.disabled = !!(d.saving || d.stale);
   save.textContent = d.saving ? 'Saving…' : 'Comment';
-  save.title = d.stale ? 'Select the lines again first' : '';
+  setTip(save, d.stale ? 'Select the lines again first' : '');
 }
 
 // One save at a time, as a card runs one request (card.run): while it is

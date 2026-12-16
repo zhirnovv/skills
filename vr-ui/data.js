@@ -1,19 +1,22 @@
-// Loading from the server: worktrees, log, diff, threads; the start-up and
-// Refresh paths; history navigation between views.
+// Loading from the server: worktrees, the commit graph, diff, viewed
+// state, threads; the start-up and Refresh paths; history navigation
+// between views.
 
 import { $, h, put, retryBtn } from './dom.js';
-import { get, setOnGone, resetEpoch } from './api.js';
-import { S, store, filterKey, readUrl, writeUrl, emit } from './state.js';
+import { get, setOnGone, resetEpoch, setCommonParams } from './api.js';
+import { S, store, filterKey, readUrl, writeUrl, emit, liveView } from './state.js';
 import { shortSha, baseName, normPath } from './fmt.js';
 import { toast, toastError } from './toast.js';
-import { renderWorktrees, renderCompare, renderCommits, resetCommitAnchor, seedCommitAnchor } from './controls.js';
-import { buildFiles, destroyFile } from './files.js';
+import { renderWorktrees, renderCompare, renderCommits, resetCommitAnchor, seedCommitAnchor, landingId } from './controls.js';
+import { buildFiles, destroyFile, syncReview, migrateLegacy, markImplied, adoptUnits, renderViewNote, clearUndo } from './files.js';
+import { pageTitle } from './commitbar.js';
+import { ingest, reviewEntries, unitEntries } from './review.js';
 import { renderTree } from './tree.js';
 import { setThreads, renderPanel } from './panel.js';
 import { closeDraft } from './composer.js';
 import { shelve, unsentTexts } from './unsent.js';
 import { setHot } from './ranges.js';
-import { connectEvents, ensureEvents, closeEvents, loadJobs } from './live.js';
+import { connectEvents, ensureEvents, closeEvents } from './live.js';
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -28,15 +31,16 @@ export function diffQuery(extra) {
   };
 }
 
+// 'vr · <commit subject> · <worktree>' (commitbar.pageTitle; the bar
+// keeps it current as the view changes).
 function setTitle() {
-  const w = S.worktrees.find((x) => x.path === S.wt);
-  document.title = `vr · ${w ? w.name : ''}`;
+  document.title = pageTitle();
 }
 
 // --- start-up -------------------------------------------------------------------
 
 // The first load: the worktree list decides which worktree shows, then
-// live updates, jobs, log and diff. When the list fails nothing else can
+// live updates, log and diff. When the list fails nothing else can
 // load: the status says why and offers a retry (Refresh does the same).
 export async function start() {
   const status = $('#diff-status');
@@ -51,8 +55,26 @@ export async function start() {
   }
   renderPanel(); // 'Loading threads…' until the list arrives
   connectEvents();
-  loadJobs();
-  await Promise.all([loadLog(), loadDiff()]);
+  await openView();
+}
+
+// The graph and the diff. A URL that names no view (S.landing) waits for
+// the graph to pick one (land); else both load at once.
+async function openView() {
+  if (!S.landing) return Promise.all([scheduleLog(), loadDiff()]);
+  await loadLog();
+  land();
+  await loadDiff();
+}
+
+// The landing view: the oldest commit (or the uncommitted changes) with
+// something to read, else the whole-branch Worktree view. Review goes
+// older to newer from there (Next unread). The URL then names it.
+function land() {
+  S.landing = false;
+  const id = S.log && !S.log.error ? landingId() : null;
+  S.mode = id ? 'commits' : 'worktree';
+  S.from = S.to = id;
 }
 
 // The worktree list first: when it no longer holds S.wt that answer
@@ -75,7 +97,7 @@ export async function refresh() {
     toastError('Could not refresh', e);
     return;
   }
-  if (ok) await Promise.all([loadLog(), loadDiff({ keepScroll: true })]);
+  if (ok) await Promise.all([scheduleLog(), loadDiff({ keepScroll: true })]);
 }
 
 // --- worktrees ------------------------------------------------------------------
@@ -129,9 +151,14 @@ async function loadWorktrees() {
   } else {
     const to = fallbackWt();
     S.wt = to && to.path;
-    // The URL's view (a commit, a range) belongs to the worktree asked for.
-    S.mode = 'worktree';
-    S.from = S.to = null;
+    // The URL's view (a commit, a range) belongs to the worktree asked
+    // for: another one lands (openView). A URL naming no worktree keeps
+    // its view.
+    if (want) {
+      S.mode = 'worktree';
+      S.from = S.to = null;
+      S.landing = true;
+    }
     if (want && to) {
       toast(w
         ? `${w.name} no longer exists on disk (its threads stay in the vr archive); showing ${to.name}`
@@ -188,36 +215,110 @@ function settleWorktree(all, repo = S.repo) {
   return S.repo === repo ? 'removed' : 'other';
 }
 
-// --- log ------------------------------------------------------------------------
+// --- the commit graph ---------------------------------------------------------------
 
-export async function loadLog() {
+// /api/graph: the Commits menu's rows, their refs and each commit's units
+// with their viewed state (into the seen map). refsOnly: only refs moved
+// (a fetch, a tag), so the uncommitted node can't have changed: the server
+// skips its snapshot and the last one is kept (a reload with HEAD moved
+// meanwhile asks for it after all).
+export async function loadLog({ refsOnly = false } = {}) {
   const wt = S.wt;
   const prev = S.log;
+  const keep = refsOnly && prev && !prev.error && prev.wt === wt;
   let log;
   try {
-    log = await get('/api/log', { wt }, { latest: 'log' });
+    log = await get('/api/graph', { wt, uncommitted: keep ? 0 : null }, { latest: 'log' });
   } catch (e) {
     if (e.quiet) return;
-    S.log = { wt, commits: [], error: e.message };
+    S.log = { wt, nodes: [], error: e.message };
     renderCommits();
     return;
   }
+  if (log.worktreeChecked === false) {
+    if (!(prev && prev === S.log && prev.wt === log.wt && prev.head === log.head)) return loadLog();
+    log.worktree = prev.worktree;
+  }
+  for (const n of log.nodes) ingest(S.seen, unitEntries(n.units), S.pendingSeen, S.heldSeen);
+  if (log.worktree) ingest(S.seen, unitEntries(log.worktree.units), S.pendingSeen, S.heldSeen);
+  S.viewedRev = Math.max(S.viewedRev, log.rev || 0);
   S.log = log;
+  S.logStale = false;
   noteLostPick(prev, log);
   seedCommitAnchor();
   renderCommits();
+  adoptUnits();
 }
 
-// In commits mode, a picked commit that the new log no longer has (an
-// amend, a rebase) still shows; say so once.
-function noteLostPick(prev, log) {
-  if (S.mode !== 'commits' || !prev || !prev.commits || prev.wt !== log.wt) return;
-  const had = (sha) => prev.commits.some((c) => c.sha === sha);
-  const has = (sha) => log.commits.some((c) => c.sha === sha);
-  const lost = [...new Set([S.to, S.from])].filter((sha) => sha && had(sha) && !has(sha));
-  if (lost.length) {
-    toast(`${lost.map(shortSha).join(', ')} left the branch (amended or rebased); the diff still shows the old commit`, '', null, { key: 'lost-pick' });
+// One graph load for a burst of asks (a commit fires both a git and a refs
+// event; start-up and a reconnect ask too). The promise settles once the
+// load that serves the ask is done. refsOnly when every ask in the burst
+// was for moved refs.
+let logT = null, logWait = null;
+export function scheduleLog({ refsOnly = false } = {}) {
+  clearTimeout(logT);
+  if (!logWait) {
+    let done;
+    logWait = { p: new Promise((r) => { done = r; }), done, refsOnly: true };
   }
+  const w = logWait;
+  if (!refsOnly) w.refsOnly = false;
+  logT = setTimeout(() => {
+    logWait = null;
+    loadLog({ refsOnly: w.refsOnly }).finally(w.done);
+  }, 250);
+  return w.p;
+}
+
+// In commits mode, a picked commit that the new graph no longer has (an
+// amend, a rebase) still shows; say so once. A picked worktree that is
+// clean now shows HEAD's tree.
+function noteLostPick(prev, log) {
+  if (S.mode !== 'commits' || !prev || !prev.nodes || prev.wt !== log.wt) return;
+  const had = (sha, g) => (sha === 'worktree' ? !!g.worktree : g.nodes.some((c) => c.sha === sha));
+  const lost = [...new Set([S.to, S.from])].filter((sha) => sha && had(sha, prev) && !had(sha, log));
+  if (lost.includes('worktree')) {
+    toast('The worktree has no uncommitted changes now', '', null, { key: 'lost-worktree' });
+  }
+  const gone = lost.filter((sha) => sha !== 'worktree');
+  if (gone.length) {
+    toast(`${gone.map(shortSha).join(', ')} left the branch (amended or rebased); the diff still shows the old commit`, '', null, { key: 'lost-pick' });
+  }
+}
+
+// --- viewed ---------------------------------------------------------------------
+
+// /api/viewed: the review facts of the view on screen without its patch,
+// after a viewed event this page could not apply (a gap, too many keys).
+// A file whose own change differs from the one shown means the diff is
+// stale: a live view reloads it.
+let reviewT = null;
+export function reviewSoon() {
+  clearTimeout(reviewT);
+  reviewT = setTimeout(loadReview, 250);
+}
+
+export async function loadReview() {
+  if (!S.wt || !S.diff) return;
+  const diff = S.diff;
+  let r;
+  try {
+    r = await get('/api/viewed', diffQuery(), { latest: 'viewed' });
+  } catch (e) {
+    if (!e.quiet) toastError('Could not refresh viewed marks', e, { key: 'viewed-load' });
+    return;
+  }
+  if (S.diff !== diff) return;
+  S.viewedRev = Math.max(S.viewedRev, r.rev || 0);
+  let stale = r.files.length !== S.files.length;
+  for (const x of r.files) {
+    ingest(S.seen, reviewEntries(x.review, x.path), S.pendingSeen, S.heldSeen);
+    const f = S.byPath.get(x.path);
+    if (f && f.meta.path === x.path && f.meta.pid === x.pid) f.meta.review = x.review;
+    else stale = true;
+  }
+  if (stale && liveView()) loadDiff({ keepScroll: true });
+  syncReview();
 }
 
 // --- diff -----------------------------------------------------------------------
@@ -261,7 +362,6 @@ export async function loadDiff({ keepScroll, push } = {}) {
   }
   S.gone = null; // a worktree that came back
   S.diffError = null;
-  S.since = d.since || null; // null after a server restart: the snapshot was in memory
   if (d.mode === 'commits' && d.to) {
     // The server's full shas: the picker matches its rows by them, and a
     // bare ?mode=commits becomes the HEAD commit it showed.
@@ -273,10 +373,23 @@ export async function loadDiff({ keepScroll, push } = {}) {
   shown = { mode: S.mode, from: S.from, to: S.to };
   const broken = S.files.some((f) => f.broken);
   const same = !broken && S.diff && S.diff.base === d.base && S.diff.target === d.target && S.diff.patch === d.patch && S.diff.mode === d.mode;
+  for (const meta of d.files) ingest(S.seen, reviewEntries(meta.review, meta.path), S.pendingSeen, S.heldSeen);
+  S.viewedRev = Math.max(S.viewedRev, d.viewedRev || 0);
   S.diff = d;
   renderCompare();
   renderCommits();
-  if (!same) buildFiles(keepScroll);
+  if (same) {
+    // The same patch: the files stay, with this load's review facts.
+    for (const meta of d.files) {
+      const f = S.byPath.get(meta.path);
+      if (f && f.meta.path === meta.path) f.meta = meta;
+    }
+    syncReview();
+  } else {
+    buildFiles(keepScroll);
+  }
+  migrateLegacy();
+  markImplied();
   showDiffState();
   await loadThreads();
 }
@@ -284,8 +397,8 @@ export async function loadDiff({ keepScroll, push } = {}) {
 // Each failure shows once: as a toast over a diff that stays on screen,
 // or as the placeholder when there is none.
 async function diffFailed(e) {
-  // The server refused the view itself (no Fix has run for 'since', an
-  // unknown commit): show the worktree instead.
+  // The server refused the view itself (an unknown commit or mode): show
+  // the worktree instead.
   if (S.mode !== 'worktree' && e.status >= 400 && e.status < 500) {
     toast(`${cap(e.message)}; showing worktree`);
     S.mode = 'worktree';
@@ -316,13 +429,15 @@ async function diffFailed(e) {
   loadThreads();
 }
 
-// Back / forward: show the view the URL names.
+// Back / forward: show the view the URL names. Another base is another
+// review of the worktree: everything reloads, as for a worktree switch.
 export function applyUrl() {
-  const wt = S.wt;
+  const wt = S.wt, base = S.base;
   const note = readUrl();
   if (note) toast(note);
   if (!S.wt) S.wt = wt;
-  if (S.wt !== wt) return switchWorktree(S.wt, { push: false, mode: S.mode, from: S.from, to: S.to });
+  if (S.wt !== wt || S.base !== base) return switchWorktree(S.wt, { push: false, mode: S.landing ? null : S.mode, from: S.from, to: S.to });
+  if (S.landing) land();
   return loadDiff({ keepScroll: false });
 }
 
@@ -425,6 +540,7 @@ async function worktreeGone(msg, { removed = false } = {}) {
 }
 let goneEl = null;
 setOnGone(worktreeGone);
+setCommonParams(() => ({ baseRef: S.base }));
 
 // Refresh while the gone notice shows: back on disk reloads it, else a toast.
 async function recheckGone() {
@@ -466,10 +582,18 @@ function resetView(why) {
   S.folders = null;
   S.commonDir = '';
   S.diff = null;
+  S.hiddenCount = 0;
+  S.inboxClear = false;
+  renderViewNote();
+  clearUndo();
   S.log = null;
-  S.since = null;
+  S.logStale = false;
+  S.seen = new Map();
+  S.pendingSeen = new Map();
+  S.heldSeen = new Map();
+  S.viewedRev = 0;
+  S.viewEpoch++;
   S.diffError = null;
-  S.jobs.clear();
   shown = null;
   put($('#files'));
   put($('#tree'));
@@ -481,18 +605,30 @@ function resetView(why) {
 }
 
 // push: false when history navigation (Back) is what switched. why: what
-// the unsent shelf says about text left in the old view.
-export async function switchWorktree(wt, { push = true, mode = 'worktree', from = null, to = null, why } = {}) {
+// the unsent shelf says about text left in the old view. mode null (the
+// default: a worktree picked) lands (openView).
+export async function switchWorktree(wt, { push = true, mode = null, from = null, to = null, why } = {}) {
   resetView(why || `Typed in ${baseName(S.wt || '') || 'the last worktree'}`);
   S.gone = null;
   S.wt = wt;
-  S.mode = mode;
-  S.from = from;
-  S.to = to;
+  S.landing = !mode;
+  S.mode = mode || 'worktree';
+  S.from = mode ? from : null;
+  S.to = mode ? to : null;
   renderWorktrees();
   setTitle();
   writeUrl({ push }); // the old view is gone either way: no going back to it on failure
   connectEvents();
-  loadJobs();
-  await Promise.all([loadLog(), loadDiff()]);
+  await openView();
+}
+
+// Diff against another base (empty: the default). The graph, the diff, the
+// threads' pins and the inbox all follow it: the view starts over, as for
+// a picked worktree, and the URL keeps the base.
+export async function switchBase(ref) {
+  const base = (ref || '').trim() || null;
+  if (base === S.base) return;
+  const was = S.base || S.baseRef || 'the default base';
+  S.base = base;
+  await switchWorktree(S.wt, { why: `Typed against ${was}` });
 }

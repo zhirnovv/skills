@@ -137,10 +137,12 @@ export function paneView(pane) {
     const r = pane.getBoundingClientRect();
     return { el: pane, top: r.top, bottom: r.bottom, left: r.left, width: r.width, height: pane.clientHeight };
   }
-  // (seen below the header, sticky there, and above the status line)
-  const sl = document.getElementById('statusline'), bar = document.getElementById('top');
+  // (seen below the header and the commit bar's nav row, sticky there,
+  // and above the status line)
+  const sl = document.getElementById('statusline'), bar = document.getElementById('top'), nav = document.getElementById('cb-nav');
   const bottom = sl ? sl.getBoundingClientRect().top : window.innerHeight;
-  const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+  let top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+  if (nav && getComputedStyle(nav).position === 'sticky') top = Math.max(top, nav.getBoundingClientRect().bottom);
   const r = pane.getBoundingClientRect();
   return { el: document.scrollingElement || document.documentElement, top, bottom, left: r.left, width: r.width, height: bottom - top };
 }

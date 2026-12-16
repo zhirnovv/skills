@@ -1,7 +1,7 @@
 # v
 
-Vasily's personal skills, as a verse plugin.
-Every verse loads them as `v:<skill>`.
+Vasily's personal skills, as a Claude Code plugin. Its skills load as
+`v:<skill>`.
 
 ## Skills
 
@@ -21,7 +21,7 @@ Every verse loads them as `v:<skill>`.
 | `decide` | Records a project decision with its basis and rejected options; commits carry `Decision: D-NNN`. |
 | `drift` | Records a change of course as a new decision superseding the old one. |
 | `finalize` | Promotes lasting decisions to knowledge, restacks the branch into deployable chunks, strips trailers, proves the tree is unchanged. |
-| `review` | Works through the open threads on the branch's vr review page (answers questions, fixes requested changes, runs scoped checks, replies and resolves through `vr`); `/v:review review` reviews the branch and opens threads instead. |
+| `review` | Works through the open threads on the branch's vr review page (answers questions, fixes requested changes, runs scoped checks, replies and resolves through `vr`, and keeps thread pins current with `vr sync`); `/v:review review` reviews the branch and opens threads instead. |
 
 Research skills share `references/how-sure.md` (the proof ladder);
 `fence` and `narrow-down` share `references/history.md` (line to commit). They read
@@ -39,30 +39,37 @@ Python 3, standard library only.
 ## Branch review: `vr`
 
 `vr` is a review page for a branch, GitHub "Files changed" style: the diff
-of a worktree against its merge-base with `ed/develop` (uncommitted and
-untracked edits included), a commit picker, and threads on line ranges
+of a worktree against its merge-base with the repo's default branch
+(the HEAD of `origin`, or of the first remote; else `main`/`master`;
+any other base per view: `vr open --base REF`, `?base=` in the URL, or
+the page's Base box; `VR_BASE` changes the default; uncommitted and
+untracked edits included), reviewed commit by commit from a commit graph
+(only the files still to read show: an inbox), and threads on line ranges
 that you and Claude both write and resolve. `bin/vr` is on PATH wherever
 the plugin loads; it needs Python 3, standard library only. The page loads
 `@pierre/diffs` from jsDelivr.
 
 ```sh
-vr open            # start the server (port 4800, VR_PORT) and print the URL for this worktree
+vr open [--base REF]  # start the server (port 4800, VR_PORT) and print the localhost URL for this worktree
 vr status | vr stop
-vr list --open     # threads in the terminal; also show, comment, reply, resolve, reopen, repin, discard, ask, check, restore
+vr list --open        # threads in the terminal; also show, comment, reply, resolve, reopen, repin, sync, discard, check, restore
 ```
 
 - **Threads** are Markdown files in `<worktree>/project/reviews/<branch>/threads/`
-  (gitignored in zen), mirrored to `~/.local/share/vr/archive/` so they
+  (the repo must ignore `project/`, as `v-kb start` sets up), mirrored to `~/.local/share/vr/archive/` so they
   survive `git worktree remove` (`vr restore <key>`). Server pid and log:
   `~/.local/state/vr/`.
 - **Pins.** A thread remembers the commit it was written on. If that commit
   leaves the branch (rebase, amend) the thread is an *orphan*, and if its
   lines changed since, it's *outdated*. If both the commit and the code
-  are gone, it's *lost*. **Update** in the thread panel repins orphans
-  whose code is unchanged, then asks Claude to repin, discard or keep each
-  of the rest. Resolving stays your call, or Verify's.
-- **Ask Claude** on a thread runs a headless `claude -p` in Answer or Fix
-  mode. Fix edits the worktree, never commits, and is marked unverified.
+  are gone, it's *lost*. **Repin N** in the thread panel repins orphans
+  whose code is unchanged or nearly; `vr sync` (run by `/v:review`)
+  repins the unchanged ones by itself and lists the rest. Resolving stays
+  your call.
+- **The chat cycle.** Leave comments on the page, then chat with Claude
+  (`/v:review`): it answers, edits the worktree (never commits unless
+  asked), replies and resolves through `vr`, and keeps pins current after
+  your commits.
 - **`/v:review`** in a terminal session works through the open threads
   (sent ones first) and replies through `vr`; `/v:review review` reviews
   the branch and leaves threads. `vr/DESIGN.md` has the design,
@@ -90,7 +97,8 @@ its own agents.
 
 ## Install
 
-On the Mac:
+It's a plain Claude Code plugin: load it with `claude --plugin-dir <clone>`,
+or through any setup that adds plugin dirs. With verse, on the Mac:
 
 ```sh
 git clone ssh://git@gitea.corp.edstem.org:39670/vasily/skills.git ~/.verse/plugins/v

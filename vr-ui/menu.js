@@ -1,8 +1,9 @@
 // Dropdown built on <details>, closed on selection, an outside click or Esc.
 // Opened from the keyboard, focus goes to its first item; j/k and the
 // arrows move through the items (keys/dispatch.js menuKeys).
-// items: [text, fn, title?, key?]; key sets data-key so a caller can hide
-// one item later. Menus are built once and updated in place
+// items: [text, fn, tip?, key?, attrs?]; tip is the item's tooltip line
+// (tooltip.js), key sets data-key so a caller can hide one item later,
+// attrs go on the item's button (a data-action: the key binding it shares). Menus are built once and updated in place
 // (setMenuDisabled), so a live update never closes an open menu.
 
 import { h } from './dom.js';
@@ -14,8 +15,8 @@ export function menu(label, items, { disabled = false, cls = '' } = {}) {
   const list = h('div', { class: 'menu-list' });
   for (const it of items) {
     if (!it) continue;
-    const [text, fn, title, key] = it;
-    list.appendChild(h('button', { title, dataset: key ? { key } : null, onclick: () => { d.open = false; fn(); } }, text));
+    const [text, fn, tip, key, attrs] = it;
+    list.appendChild(h('button', { ...attrs, dataset: { ...(key ? { key } : null), ...(tip ? { tip } : null) }, onclick: () => { d.open = false; fn(); } }, text));
   }
   d.append(sum, list);
   setMenuDisabled(d, !!disabled);
@@ -82,7 +83,7 @@ export function menuItems(list) {
 }
 
 // Focus the menu's selected item (.on, the commit picker's), else its first.
-export function focusItem(d) {
+function focusItem(d) {
   const list = d.querySelector(':scope > .menu-list');
   const items = list ? menuItems(list) : [];
   const b = items.find((x) => x.classList.contains('on')) || items[0];
