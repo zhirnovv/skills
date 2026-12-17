@@ -16,25 +16,46 @@ Vasily's personal skills, as a Claude Code plugin. Its skills load as
 | `precedent` | Finds how this codebase already builds that kind of thing, checks the examples are alive and current, and picks one to copy. |
 | `fence` | Recovers from git history, PRs and issues why code is the way it is, and tests whether the reason still holds. |
 | `prior-art` | Researches how real systems elsewhere solved the same problem, from primary sources, including one idea from another field, and fits them to this codebase. |
-| `project` | Starts or promotes a project (`project/` in the repo) and rewords inbox material into linked notes. |
-| `knowledge` | Writes or widens the repo's committed `knowledge/` notes, after checking for duplicates. |
-| `decide` | Records a project decision with its basis and rejected options; commits carry `Decision: D-NNN`. |
-| `drift` | Records a change of course as a new decision superseding the old one. |
-| `finalize` | Promotes lasting decisions to knowledge, restacks the branch into deployable chunks, strips trailers, proves the tree is unchanged. |
-| `review` | Works through the open threads on the branch's vr review page (answers questions, fixes requested changes, runs scoped checks, replies and resolves through `vr`, and keeps thread pins current with `vr sync`); `/v:review review` reviews the branch and opens threads instead. |
+| `remember` | Keeps important project constraints, explains a change of direction or saves an exceptional repo lesson. |
+| `review` | Answers and fixes VR threads. Use `/v:review review` to leave findings on the branch. |
+| `finalize` | Checks a branch for merge. On request, restacks it and verifies the final tree and rationale. |
 
-Research skills share `references/how-sure.md` (the proof ladder);
-`fence` and `narrow-down` share `references/history.md` (line to commit). They read
-the project folder (`references/project.md`), filing a research note only
-when asked.
+## Everyday use
 
-## Notes and `v-kb`
+Start working in any worktree. Review commits with `vr open` and leave a
+comment where you want to discuss something. Ask Claude to address it.
+Use **All code** for the full branch diff including local edits. **Viewed**
+tracks the changes you read. Context has no effect on review state.
 
-`knowledge/` (committed) and `project/` (gitignored) hold markdown notes
-with typed links; `references/kb.md` has the format. `bin/v-kb` is on
-PATH wherever the plugin loads: `index`, `show`, `trace`, `backlinks`,
-`find`, `new`, `start`, `commits`, `stale`, `check`, `rename`. It needs
-Python 3, standard library only.
+The agent decides when something is worth keeping. Each tool works alone.
+
+- **Context** shows the current worktree's optional `project/CONTEXT.md`.
+  Keep the goal, constraints and open questions that affect the next change.
+  `vr context` reads it. `vr context --init` creates it if missing and
+  locally ignores it and `project/materials/` through Git's `info/exclude`.
+  Rules apply across linked worktrees. The files stay in the worktree
+  where you wrote them and disappear when you remove it.
+- **◇** marks a commit with a Git note. Select it and expand **Why?** to
+  read what motivated the change. The commit message and hash stay intact.
+- **Knowledge** lives in ordinary versioned `knowledge/*.md` files. Reserve
+  it for concise, proven lessons that apply across projects in this repo.
+
+```sh
+git notes --ref=vr add -m 'Replay exceeded 50 ms, so reporting can now lag.' HEAD
+git show --notes=vr HEAD
+git log --notes=vr -- orders.py
+```
+
+Notes live in `refs/notes/vr`, shared by worktrees of the same clone.
+Normal branch pushes and clones omit them. If you choose to share them,
+review the **whole ref** for private content, then push it explicitly with
+`git push origin refs/notes/vr`. A fresh clone can fetch it with
+`git fetch origin refs/notes/vr:refs/notes/vr`. Rewrites can leave notes
+on the old commits. Check the reason still applies before copying a note
+with `git notes --ref=vr copy OLD NEW`. VR makes no automatic guesses.
+
+Existing numbered notes remain available as source material. Leave them
+in place. There is no migration step. Use any research skill independently.
 
 ## Branch review: `vr`
 
@@ -56,7 +77,8 @@ vr list --open        # threads in the terminal; also show, comment, reply, reso
 ```
 
 - **Threads** are Markdown files in `<worktree>/project/reviews/<branch>/threads/`
-  (the repo must ignore `project/`, as `v-kb start` sets up), mirrored to `~/.local/share/vr/archive/` so they
+  (VR locally excludes `/project/reviews/` on first write), mirrored to
+  `~/.local/share/vr/archive/` so they
   survive `git worktree remove` (`vr restore <key>`). Server pid and log:
   `~/.local/state/vr/`.
 - **Pins.** A thread remembers the commit it was written on. If that commit
@@ -81,19 +103,22 @@ vr list --open        # threads in the terminal; also show, comment, reply, reso
 |-------|--------------|
 | `fact-check` | Re-checks every claim in a research note from its sources, with none of the writer's context, and returns a verdict per claim. |
 
-## Workflows
+## Try a checkout alongside an installed copy
 
-Run by name (`run the v:kickoff workflow`). Each runs skills in subagents
-and ends with one agent merging their output into one list; deterministic
-steps (git, `v-kb`, tests) run on a small model.
-A workflow must not share a skill's name: it hides the skill, even from
-its own agents.
+```sh
+export PATH="$PWD/bin:$PATH"
+demo/seed.sh "$HOME/vr-simple-demo"  # requires a new directory
+cd "$HOME/vr-simple-demo"
+export VR_STATE_DIR="$HOME/.local/state/vr-simple" VR_PORT=4892
+vr open
+claude-v
+```
 
-| Workflow | What it does |
-|----------|--------------|
-| `kickoff` | Starts a project from dropped-in material: processes the inbox, researches 2–3 non-overlapping questions in parallel, fact-checks and corrects each note, and returns open questions split into yours-to-decide and needs-digging. |
-| `review-gate` | Before merge, read-only: blast radius per decision checked against what the decision says, stale and new knowledge, tests at HEAD, merged into one ranked list with an action per item. |
-| `finalize-branch` | Two runs. First proposes knowledge to promote and a restack plan, changing nothing. Second, with the approved plan: backup branch, restack, strip trailers, independent verify (same tree, no trailers, tests per chunk), journal map. |
+The launcher uses this checkout for `v` and `vr` and keeps the other Verse
+plugins. To use the launcher on your own repo, run `/path/to/v/bin/claude-v`
+from that worktree. The server exposes review data, context and notes
+to anyone who can reach it. Use a trusted environment or bind to loopback
+with `vr open --host 127.0.0.1` when starting a local server.
 
 ## Install
 

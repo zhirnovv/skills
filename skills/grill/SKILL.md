@@ -27,4 +27,5 @@ Finding facts is your job, never the user's. When a frontier question needs a fa
 
 The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
 
-If the repo has `project/README.md`, run `v-kb index` and read the README before the first round, even if you think you know the project: decisions may have been recorded since, and you mustn't re-ask what's already decided. Once the user confirms, offer to record each settled decision as `v:decide` describes.
+Skim `project/CONTEXT.md` if present so you can build on settled choices.
+Use `v:remember` for consequential conclusions once settled.

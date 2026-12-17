@@ -47,12 +47,14 @@ def run_one(case, arm, n, outdir):
     os.makedirs(run_dir)
     work = tempfile.mkdtemp(prefix="vcheck-")
     try:
-        r = subprocess.run(["bash", os.path.join(cdir, "fixture.sh")], cwd=work,
+        env = dict(os.environ, CLAUDE_CODE_PLUGIN_DIRS="", VR_ARCHIVE_DIR=os.path.join(work, ".git", "archive"),
+                   VR_STATE_DIR=os.path.join(work, ".git", "vr-state"))
+        env["PATH"] = os.path.join(PLUGIN, "bin") + os.pathsep + env["PATH"]
+        r = subprocess.run(["bash", os.path.join(cdir, "fixture.sh")], cwd=work, env=env,
                            capture_output=True, text=True, timeout=120)
         if r.returncode:
             return {"case": case, "arm": arm, "n": n, "score": 0.0, "checks": [("FAIL", "fixture", r.stderr[-300:])],
                     "cost": 0.0}
-        env = dict(os.environ, CLAUDE_CODE_PLUGIN_DIRS="")
         cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--max-turns", str(max_turns),
                "--allowedTools", "Bash,Read,Write,Edit,Glob,Grep,Skill"]
         if arm == "with":
@@ -82,7 +84,7 @@ def run_one(case, arm, n, outdir):
         lm = os.path.join(run_dir, "last_message.md")
         open(lm, "w").write(last)
         r = subprocess.run(["bash", os.path.join(cdir, "check.sh")], cwd=work, capture_output=True, text=True,
-                           env=dict(os.environ, LAST_MESSAGE=lm), timeout=120)
+                           env=dict(env, LAST_MESSAGE=lm), timeout=120)
         checks = []
         for line in r.stdout.splitlines():
             m = re.match(r"^(PASS|FAIL)\s+([^:]+)(?::\s*(.*))?$", line.strip())

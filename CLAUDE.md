@@ -11,7 +11,6 @@ pushes the repo and pulls it on the Mac.
 skills/<skill>/SKILL.md         one dir per skill, plus any files it references
 references/                     files several skills share (skills read ../../references/)
 agents/<agent>.md               plugin subagents, resolve as v:<agent>
-workflows/<name>.js             workflow scripts, run by name as v:<name>
 evals/<skill>-<case>/           eval cases (see Evals); results/ is gitignored
 README.md                       skill table; keep it current
 ```
@@ -126,7 +125,7 @@ cd ~/$VERSE_SLUG && CLAUDE_CODE_PLUGIN_DIRS= claude plugin eval . \
 ### 4. Cases that need Bash: `evals/run-checks.py`
 
 Bash inside `claude plugin eval` runs under an OS sandbox that can't mount
-`/proc` in this container, so any case that needs Bash (git, `v-kb`)
+`/proc` in this container, so any case that needs Bash (git, `vr`)
 fails there. Those cases add `fixture.sh` (builds the repo; also listed as
 `scaffold_script` in `case.yaml`) and `check.sh`, which inspects the
 resulting files and git state and prints `PASS name` / `FAIL name: why`

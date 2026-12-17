@@ -11,7 +11,7 @@ that explains it. `fence` and `narrow-down` both use it.
      with `--follow -- <file>` across renames.
 2. **Go past noise.** If blame lands on a reformat, move or bulk rename,
    rerun on the parent: `git blame -w -C -C <sha>^ -- <file>`.
-3. **Read the record.** `git show <sha>`: the full message and diff. Then
+3. **Read the record.** `git show --notes=vr <sha>` includes the message, diff and any local VR note. Then
    the commits just before and after it, and any PR or issue it names
    (use `gh` or the forge's CLI if it's available and authenticated;
    otherwise say which links you couldn't open). Tests added in the same
