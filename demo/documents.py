@@ -200,3 +200,123 @@ The team chose a separate quarantine table. Its note says “Keep its original I
         "evidence": "Source walkthrough of the recovery change. Expand a file reference to inspect the code.",
     }
     save("failure-paths.html", trace, "trace")
+    seed_architecture(wt, sha)
+
+
+def seed_architecture(wt, sha):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=wt, text=True).strip()
+
+    sha = git("rev-parse", sha)
+
+    def note(subject):
+        commit = git("log", "-1", "--format=%h", "--fixed-strings", "--grep=" + subject, sha)
+        return f"Git note · {commit} · {subject}"
+
+    def source(path, first, last):
+        lines = git("show", f"{sha}:relay/{path}.py").splitlines()
+        return {"ref": f"relay/{path}.py:{first}–{last}", "code": "\n".join(lines[first-1:last])}
+
+    checkout = note("Stop calling reporting from inside checkout")
+    dispatch = note("Dispatch each event outside the write transaction")
+    receipt = note("Keep the first receipt when an acknowledgement is repeated")
+    park = note("Quarantine permanent failures without blocking the rest of the batch")
+    reporting = {"id": "report", "label": "Reporting", "type": "External system", "external": True,
+                 "description": "Consumes order events.",
+                 "why": "A worker can crash just after sending. Reporting needs to recognize the same event on the next attempt.",
+                 "ref": receipt}
+    code = {
+        "level": "Code", "title": "Which failures leave the queue?",
+        "summary": "A 422 goes straight to quarantine. A 429 gets another chance until the eighth failure.",
+        "columns": [
+            [{"id": "drain", "label": "drain()", "type": "Function", **source("dispatch", 8, 19)}],
+            [{"id": "policy", "label": "permanent()", "type": "Function",
+              "why": "Dropping every 4xx would lose valid orders during rate limiting. The policy gives 408, 425 and 429 time to recover.",
+              **source("recovery/policy", 1, 10)}],
+            [{"id": "park", "label": "quarantine()", "type": "Function", **source("recovery/park", 1, 8)},
+             {"id": "retry", "label": "retry()", "type": "Function", **source("retry", 1, 10)}]
+        ],
+        "links": [
+            {"from": "drain", "to": "policy", "label": "Check failure", **source("dispatch", 13, 18)},
+            {"from": "policy", "to": "park", "label": "True",
+             "why": "The dispatcher parks this event and can continue with the next order.", "ref": park},
+            {"from": "policy", "to": "retry", "label": "False",
+             "why": "Backoff gives the partner a chance to recover before the next attempt.", **source("retry", 1, 10)}
+        ]
+    }
+    components = {
+        "level": "Components", "title": "Inside the delivery worker",
+        "summary": "The dispatcher handles each response separately. One failed delivery can leave the queue while the batch continues.",
+        "columns": [
+            [{"id": "read", "label": "Batch reader", "type": "Component", **source("batch", 1, 8)}],
+            [{"id": "send", "label": "Dispatcher", "type": "Component", "inside": code,
+              "why": "The pilot spent 62% of worker time retrying invalid payloads. The dispatcher now separates temporary failures from those that need intervention.",
+              "ref": park}],
+            [{"id": "receipt", "label": "Receipt writer", "type": "Component", **source("receipts", 1, 6)},
+             {"id": "retry", "label": "Retry scheduler", "type": "Component", **source("retry", 1, 10)},
+             {"id": "park", "label": "Quarantine", "type": "Component", **source("recovery/park", 1, 8)}]
+        ],
+        "links": [
+            {"from": "read", "to": "send", "label": "Due events", **source("batch", 4, 8)},
+            {"from": "send", "to": "receipt", "label": "2xx", "why": "A duplicate acknowledgement must preserve the first receipt.", "ref": receipt},
+            {"from": "send", "to": "retry", "label": "Temporary", **source("recovery/policy", 1, 10)},
+            {"from": "send", "to": "park", "label": "Permanent",
+             "why": "Keep the original event ID so support can replay the event safely.", "ref": park}
+        ]
+    }
+    containers = {
+        "level": "Containers", "title": "Where checkout hands off delivery",
+        "summary": "Checkout saves the order and its event together. A separate worker sends the event to reporting.",
+        "columns": [
+            [{"id": "api", "label": "Checkout", "type": "Python", **source("checkout", 4, 8)}],
+            [{"id": "db", "label": "Order store", "type": "SQLite",
+              "why": "A single transaction prevents a crash from leaving an order without a delivery record.", **source("checkout", 4, 8)}],
+            [{"id": "worker", "label": "Delivery worker", "type": "Python", "inside": components,
+              "why": "The worker sends the event before opening the write transaction. A slow partner cannot hold the checkout writer lock.",
+              "ref": dispatch}],
+            [reporting]
+        ],
+        "links": [
+            {"from": "api", "to": "db", "label": "Writes both", **source("checkout", 4, 8)},
+            {"from": "worker", "to": "db", "label": "Polls outbox", **source("batch", 1, 8)},
+            {"from": "worker", "to": "report", "label": "Sends event", **source("dispatch", 8, 14)}
+        ]
+    }
+    context = {
+        "level": "Context", "title": "How Relay keeps checkout fast",
+        "summary": "Customers can finish an order while reporting catches up in the background.",
+        "columns": [
+            [{"id": "user", "label": "Customer", "type": "Person", "external": True,
+              "description": "Places an order.", **source("checkout", 4, 8)}],
+            [{"id": "relay", "label": "Relay", "type": "Software system", "inside": containers,
+              "description": "Saves and delivers events.",
+              "why": "Waiting for reporting pushed checkout to 86 ms p95 in replay, above the 50 ms budget. Support accepted a delay as long as the event survives a crash.",
+              "ref": checkout}],
+            [reporting]
+        ],
+        "links": [
+            {"from": "user", "to": "relay", "label": "Checks out", **source("checkout", 4, 8)},
+            {"from": "relay", "to": "report", "label": "Delivers later",
+             "why": "Reporting can lag behind checkout. The local outbox keeps the event available until the worker can deliver it.", "ref": checkout}
+        ]
+    }
+    sketch = {
+        "title": "Replaying a parked event",
+        "summary": "Support returns one event to the delivery queue without changing its identity.",
+        "columns": [
+            [{"id": "park", "label": "Quarantine", "type": "Table", **source("recovery/park", 1, 8)}],
+            [{"id": "replay", "label": "replay()", "type": "Function",
+              "why": "An order can produce several events. Keeping the original event ID lets the recipient recognize a repeated delivery of this particular event.",
+              **source("recovery/replay", 1, 12)}],
+            [{"id": "queue", "label": "Outbox", "type": "Table", **source("batch", 1, 8)}]
+        ],
+        "links": [
+            {"from": "park", "to": "replay", "label": "Find by ID",
+             "why": "Once a replay succeeds the parked row is gone. A second replay finds nothing.", **source("recovery/replay", 3, 12)},
+            {"from": "replay", "to": "queue", "label": "Requeue",
+             "why": "Reusing the event ID makes a duplicate recognizable even after a worker crash.", "ref": receipt}
+        ]
+    }
+    for name, data in [("replay-flow", sketch), ("architecture", context)]:
+        with (wt / "project/materials" / (name + ".html")).open("x") as f:
+            f.write(render("diagram", data, sha))

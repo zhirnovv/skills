@@ -1,24 +1,31 @@
 ---
 name: overview
-description: Map a module, package or directory on one screen. Use for an architecture diagram, dependencies or a bird’s-eye view.
+description: Explain architecture, dependencies or project decisions with a simple diagram, a C4 walkthrough or a module map.
 ---
 
-# Module map
+# Architecture at a glance
 
-Use [the shared output guide](../../references/output.md). Lead with a
-terminal diagram, roughly 100 columns wide. Show callers, parts and effects.
+Use [the shared output guide](../../references/output.md). Start with the
+smallest diagram that answers the question. Name the parts in project
+language. Label arrows with what moves or happens. Attach a decision to
+the box or connection it explains, with a Git note or source reference.
+Leave unknown motives out.
+
+For a quick answer, draw it in the terminal.
 
 ```
-chat/handler.py ×3 ─┐
-jobs/digest.py  ×1 ─┴─→ send.py ─┬─→ prefs.py
-                                 ├─→ SQLite · notifications
-                                 └─→ email API
-                        legacy.py  ✗     push.py  ✗? config
+Checkout ── saves order + event ──→ SQLite ←── polls ── Worker ── sends ──→ Reporting
 ```
 
-Underneath, give the purpose, the surprise and the highest-risk spot
-with a line reference. Use ✗ for unused code and ✗? when dynamic use is
-plausible. The optional `scripts/overview-facts PATH` measures text
+For a reusable diagram, start with `vr artifact diagram`. Put related
+nodes in adjacent columns. Each node needs an id unique within its view.
+Links use from, to and label. Add why, ref or code only where useful.
+
+One view is enough for a sketch. For C4, start at the requested level.
+Use a node's inside field for a closer view of that node. Set level to
+Context, Containers, Components or Code as appropriate. Stop when the
+reader can answer the question. Include only the relevant source excerpt.
+
+For file-level exploration, use `vr artifact map`. Show callers, parts
+and effects. The optional `scripts/overview-facts PATH` measures text
 matches and churn. Distinguish hits from verified callers.
-
-For a Deck map, use `vr artifact map`. Keep node IDs consistent across edges and label the counting method.

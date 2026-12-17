@@ -11,6 +11,7 @@ class Template(NamedTuple):
     label: str
     skill: str
     block: str = ""  # HTML templates embed example JSON in a script with this id.
+    filename: str = "artifact"
 
     @property
     def extension(self):
@@ -18,7 +19,7 @@ class Template(NamedTuple):
 
     def source(self):
         path = Path(__file__).resolve().parents[1] / "skills" / self.skill
-        return (path / ("artifact" + self.extension)).read_text(encoding="utf-8")
+        return (path / (self.filename + self.extension)).read_text(encoding="utf-8")
 
     def split(self):
         tag = f'<script type="application/json" id="{self.block}">'
@@ -27,6 +28,8 @@ class Template(NamedTuple):
         return before + tag, example, "</script>" + after
 
     def example(self):
+        if not self.skill:
+            return "# A short title\n\nWrite freely here.\n"
         if not self.block:
             return self.source()
         _, example, _ = self.split()
@@ -36,9 +39,11 @@ class Template(NamedTuple):
 
 
 KINDS = {
-    "map": Template("Architecture map", "overview", "map"),
+    "diagram": Template("Architecture", "overview", "diagram", "diagram"),
+    "map": Template("Module map", "overview", "map"),
     "source": Template("Annotated source", "narrow-down", "unit"),
     "trace": Template("Execution trace", "trace", "trace"),
+    "md": Template("Markdown", ""),
     "comparison": Template("Comparison", "research"),
     "contract": Template("Contract", "contract"),
     "rationale": Template("Rationale", "fence"),
@@ -62,8 +67,31 @@ def _text(obj, key):
     return value
 
 
+def _diagram(view):
+    """Each level is local. Relationships never silently cross a scope."""
+    _text(view, "title")
+    columns = view.get("columns")
+    _require(isinstance(columns, list) and columns, "Provide diagram columns")
+    ids = set()
+    for column in columns:
+        _require(_rows(column, "column"), "Diagram columns cannot be empty")
+        for node in column:
+            key = _text(node, "id")
+            _require(key not in ids, f"Duplicate diagram node {key}")
+            ids.add(key)
+            if "inside" in node:
+                _require(isinstance(node["inside"], dict), "Expected a nested diagram for inside")
+                _diagram(node["inside"])
+    for link in _rows(view.get("links", []), "links"):
+        a, b = _text(link, "from"), _text(link, "to")
+        _require(a in ids and b in ids and a != b, f"Invalid diagram relationship {a} → {b}")
+        _text(link, "label")
+
+
 def _validate(kind, obj):
     _require(isinstance(obj, dict), "Expected a JSON object")
+    if kind == "diagram":
+        return _diagram(obj)
     _text(obj, "title")
     if kind == "map":
         _text(obj, "module")
@@ -110,7 +138,8 @@ def render(kind, content, sha=None):
     """Produce an ordinary file, independent of Deck once written."""
     template = KINDS[kind]
     prefix = f"<!-- vr-commit: {sha} -->\n" if sha else ""
-    prefix += f"<!-- deck-kind: {kind} -->\n"
+    if kind != "md":
+        prefix += f"<!-- deck-kind: {kind} -->\n"
     if not template.block:
         _require(isinstance(content, str) and content.strip(), "Expected a Markdown document on stdin")
         return prefix + content

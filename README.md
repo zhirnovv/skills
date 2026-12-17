@@ -9,10 +9,10 @@ Vasily's personal skills, as a Claude Code plugin. Its skills load as
 |-------|--------------|
 | `blast-radius` | Finds what a change breaks somewhere else (current diff or latest commits by default) and proves the one fact its safety rests on by running code. |
 | `grill` | Interviews you in rounds about a plan, decision or idea, with a recommended answer per question, until nothing is left assumed. |
-| `overview` | One-screen architecture diagram or interactive dependency map. |
+| `overview` | Simple architecture diagrams, C4 walkthroughs and module maps. |
 | `narrow-down` | Annotated source with dependencies, assumptions and sharp edges. |
 | `trace` | One input through the code to its observable effects. |
-| `contract` | Table of promises, assumptions, enforcement and failure modes. |
+| `contract` | Explain what callers can rely on and where assumptions can fail. |
 | `research` | Compare local precedents or external prior art and recommend an approach. |
 | `fence` | Explain a historical constraint and whether it still applies. |
 | `remember` | Keeps important project constraints, explains a change of direction or saves an exceptional repo lesson. |
@@ -72,6 +72,8 @@ and save substantial work locally by default.
 
 | Kind | Skill | Input | Use it for |
 | --- | --- | --- | --- |
+| `md` | any | Markdown | Write freely about the project or its decisions |
+| `diagram` | overview | JSON | Sketch the system or drill into a C4 view |
 | `map` | overview | JSON | Explore dependencies and callers |
 | `source` | narrow-down | JSON | Match explanations with source lines |
 | `trace` | trace | JSON | Walk a request or compare execution paths |
@@ -83,11 +85,27 @@ Ask the agent for the result in natural language. To try the templates directly,
 run `vr artifact` to list them. For example, run these commands from a worktree.
 
 ```sh
-vr artifact trace > /tmp/example-trace.json
-# Edit the example to describe the actual inputs and steps.
-vr artifact trace delivery < /tmp/example-trace.json
+printf '# Delivery findings\n\nCheckout saves an event with each order.\n' | vr artifact md findings
+vr artifact diagram > /tmp/delivery.json
+# Edit the example to describe this system.
+vr artifact diagram delivery < /tmp/delivery.json
 vr open --artifact delivery.html
 ```
+
+For prose, `md` accepts any nonempty Markdown. The named Markdown
+starters are optional. A simple diagram can be this small.
+
+```json
+{"title":"Order storage","columns":[[{"id":"Checkout"}],[{"id":"SQLite"}]],
+ "links":[{"from":"Checkout","to":"SQLite","label":"Writes order"}]}
+```
+
+Each column is a stack of boxes. Keep connected boxes in neighboring
+columns for arrows. Crowded or distant connections appear in a list.
+Use `label`, `type`, `description` or `external` for context. Select a box or
+relationship to see its optional `why`, `ref` and expandable `code`.
+For a C4 walkthrough, put a child diagram in a box’s `inside` field and
+name each `level`. IDs and links are local to each view.
 
 The save command prepares local storage, adds the extension and refuses
 overwrites. With a matching Deck server running it returns a direct link.
@@ -100,7 +118,7 @@ projects, put an example in the relevant skill's `artifact.md` or
 `artifact.html` and add a template entry to `vr/templates.py`.
 
 Deck lists ignored Markdown and HTML files directly inside
-`project/materials/`, newest first. Use an H1 or an HTML title. A first
+`project/materials/`, newest first. An H1 or HTML title overrides the filename. A first
 line like `<!-- vr-commit: c0e2566 -->` optionally labels a snapshot.
 No database or registration is needed. Reopen the menu to pick up edits.
 Use self-contained HTML with inline CSS and scripts. Interactive pages

@@ -64,7 +64,7 @@ class ArtifactCommandTest(CliBase):
         from vr.artifacts import artifacts
         kinds = self.vrj("artifact")
         self.assertEqual(set(row["kind"] for row in kinds),
-                         {"map", "source", "trace", "comparison", "contract", "rationale"})
+                         {"diagram", "map", "source", "trace", "md", "comparison", "contract", "rationale"})
         sha = git(self.wt, "rev-parse", "HEAD").strip()
         for row in kinds:
             kind = row["kind"]
@@ -74,8 +74,11 @@ class ArtifactCommandTest(CliBase):
                                   "--wt", self.wt, stdin=sample)
                 doc = artifacts(self.wt, result["name"])
                 self.assertEqual(doc["commit"], sha)
-                self.assertEqual(doc["category"], kind)
-                self.assertEqual(doc["label"], row["label"])
+                if kind == "md":
+                    self.assertNotIn("category", doc)
+                else:
+                    self.assertEqual(doc["category"], kind)
+                    self.assertEqual(doc["label"], row["label"])
                 self.assertNotIn("deck-kind:", doc["text"])
                 if row["input"] == "JSON":
                     self.assertEqual(doc["kind"], "html")
@@ -85,6 +88,23 @@ class ArtifactCommandTest(CliBase):
                 self.assertNotIn("url", result)
         self.assertEqual(len(artifacts(self.wt)), len(kinds))
         self.assertEqual(git(self.wt, "status", "--porcelain"), "")
+
+    def test_freeform_markdown_and_optional_diagram_depth(self):
+        from vr.artifacts import artifacts
+        text = "One observation. No required heading or sections.\n"
+        self.vr("artifact", "md", "finding", "--wt", self.wt, stdin=text)
+        self.assertEqual(artifacts(self.wt, "finding.md")["text"], text)
+        root = {"title": "Architecture", "columns": [[{"id": "api"}], [{"id": "db"}]],
+                "links": [{"from": "api", "to": "db", "label": "writes"}]}
+        self.vr("artifact", "diagram", "simple", "--wt", self.wt, stdin=json.dumps(root))
+        root["columns"][0][0]["inside"] = {"title": "API", "columns": [[{"id": "api"}]],
+                                         "links": root["links"]}
+        # db is visible in the parent, but missing at this level.
+        self.vr("artifact", "diagram", "bad", "--wt", self.wt, stdin=json.dumps(root), rc=1)
+        root["columns"][0][0]["inside"]["columns"].append([{"id": "db"}])
+        self.vr("artifact", "diagram", "nested", "--wt", self.wt, stdin=json.dumps(root))
+        root["columns"][1][0]["id"] = "api"
+        self.vr("artifact", "diagram", "duplicate", "--wt", self.wt, stdin=json.dumps(root), rc=1)
 
     def test_do_not_replace_files_or_follow_links(self):
         from vr.artifacts import artifacts
@@ -98,6 +118,11 @@ class ArtifactCommandTest(CliBase):
 
     def test_reject_invalid_input_before_initializing(self):
         for kind, name, data in [
+            ("md", "empty", "  "),
+            ("diagram", "empty", '{"title":"Test","columns":[[]]}'),
+            ("diagram", "nested", '{"title":"Test","columns":[[{"id":"a","inside":[]}]]}'),
+            ("diagram", "invalid", '{"title":"Test","columns":[[{"id":"a"}],[{"id":"b"}]],'
+             '"links":[{"from":"a","to":"b"}]}'),
             ("map", "graph", '{"title":"Test","module":"orders","callers":[],"uses":[],'
                              '"parts":[{"id":"a"}],"edges":[{"from":"a","to":"b"}]}'),
             ("source", "code", '{"file":"a.py","code":"x","title":"x","steps":[{"from":1,"to":2}]}'),
