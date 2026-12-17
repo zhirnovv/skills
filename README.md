@@ -123,6 +123,33 @@ from that worktree. The server exposes review data, context and notes
 to anyone who can reach it. Use a trusted environment or bind to loopback
 with `vr open --host 127.0.0.1` when starting a local server.
 
+### Large review demo
+
+To expand a fresh Relay demo, run this from the plugin checkout. The second
+path must be new. The script adds real local Git branches, tags, notes,
+linked worktrees and review data. It leaves the first checkout in place.
+
+```sh
+export PATH="$PWD/bin:$PATH"
+export VR_STATE_DIR="$HOME/.local/state/relay-demo" VR_PORT=4892
+demo/seed.sh "$HOME/relay-small"
+python3 demo/scale.py "$HOME/relay-small" "$HOME/relay-review"
+vr open "$HOME/relay-review/rollout"
+```
+
+Use a new directory for each run. The fixture uses synthetic measurements
+and dates. The project and its tests run offline with Python 3.11 or newer.
+
+- **rollout** opens partway through 153 commits. Explore **Why?**, **Context**,
+  the thread filters and **All code**. Several review pins are deliberately
+  outdated and a reviewed local file changed again.
+- **recovery** with **View → Base** set to `relay/04-delivery` isolates five
+  commits in the nine-layer stack. Compare with `main` to include earlier
+  layers. Use `git branch -vv` to see each layer's upstream.
+- **soak** has over 1,000 commits. The three regional replay agents each
+  recorded a sample every 30 minutes for a week. The graph lists the
+  newest 1,000 commits and reports how many older ones are hidden.
+
 ## Install
 
 It's a plain Claude Code plugin: load it with `claude --plugin-dir <clone>`,
