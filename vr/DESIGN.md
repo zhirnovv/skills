@@ -1,5 +1,12 @@
 # vr design
 
+The current interface keeps the commit graph, diff and conversations
+together. **All code** expands the worktree diff. **Why?** reads a selected
+commit's optional `refs/notes/vr` note. **Context** reads the worktree's
+optional `project/CONTEXT.md`. Neither participates in Viewed or pin
+matching. See CONTRACT.md for current APIs. References below to the old
+`v-kb` project manager describe the original design.
+
 > **Decisions taken after review (2026-11-30). These override anything below.**
 > - D1 Placement: inside the `v` plugin. Package `vr/` at the plugin root, shim `bin/vr`, UI `vr-ui/`, skill `skills/review/` (`/v:review`). Develop in the clone `~/files/v-vr` (branch `vr`); the user pulls it into `~/.verse/plugins/v` on the Mac. At runtime, locate assets relative to the package (`Path(__file__)`), never hard-code `/opt/verse/plugins/v`.
 > - D2 No token, no cookie. Bind `0.0.0.0:4800` (`VR_PORT`/`--port`). Keep ONE cheap CSRF guard: every non-GET `/api` request must carry header `X-VR: 1` (a cross-site page can't send it without a CORS preflight, which the server never grants). No Host allowlist needed.

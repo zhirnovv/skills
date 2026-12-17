@@ -526,10 +526,10 @@ class Watch:
         return viewed.rev_at(self.common)
 
     def _scan_ref_dirs(self):
-        # refs/ itself and the three tops even when missing: a first remote
+        # refs/ itself and the watched directories even when missing: a first remote
         # or tag creates its directory there.
         dirs = [os.path.join(self.common, "refs")]
-        for top in ("refs/heads", "refs/tags", "refs/remotes"):
+        for top in ("refs/heads", "refs/tags", "refs/remotes", "refs/notes"):
             d = os.path.join(self.common, top)
             dirs.append(d)
             for root, _, _ in os.walk(d):
@@ -728,6 +728,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # --- routes ----------------------------------------------------------------------
+
+@route("GET", r"/api/context")
+def r_context(h):
+    from .context import context
+    wt = h.wt()
+    try:
+        h.json({"wt": wt, "text": context(wt)})
+    except OSError as e:
+        raise ApiError(400, str(e)) from e
+
 
 @route("GET", r"/api/worktrees")
 def r_worktrees(h):

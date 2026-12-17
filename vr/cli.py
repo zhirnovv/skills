@@ -646,6 +646,16 @@ def cmd_stop(args):
     return 0
 
 
+def cmd_context(args):
+    from .context import context
+    wt = resolve_wt(args.wt)
+    try:
+        text = context(wt, init=args.init)
+    except OSError as e:
+        raise CliError(str(e)) from e
+    emit(args, {"text": text}, text or ("project/CONTEXT.md" if args.init else ""))
+
+
 def cmd_open(args):
     wt = resolve_wt(args.worktree or args.wt)
     port = args.port or default_port()
@@ -727,6 +737,8 @@ def build_parser():
     def body(p, help_="comment text, or - to read stdin"):
         p.add_argument("--body", metavar="TEXT|-", help=help_)
 
+    p = add("context", cmd_context, "read project/CONTEXT.md in this worktree")
+    p.add_argument("--init", action="store_true", help="prepare local ignores and create the file if missing")
     p = add("open", cmd_open, "start the server if needed and print the page URL")
     p.add_argument("worktree", nargs="?", help="worktree to open (default: --wt or cwd's)")
     p.add_argument("--port", type=int)

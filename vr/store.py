@@ -13,6 +13,7 @@ import os
 import re
 import tempfile
 import threading
+from pathlib import Path
 from datetime import datetime, timezone
 
 from . import gitx
@@ -424,6 +425,25 @@ def atomic_write(path, text):
             os.close(dfd)
 
 
+def ignore_local(wt, *rules):
+    """Exclude only VR's own paths. Called under the common vr.lock."""
+    missing = [p for p in rules if not gitx.ok(wt, ["check-ignore", "-q", p])]
+    if not missing:
+        return
+    exclude = Path(gitx.git_common_dir(wt)) / "info" / "exclude"
+    exclude.parent.mkdir(exist_ok=True)
+    if exclude.is_symlink() or exclude.parent.is_symlink():
+        raise StoreError("Git info/exclude must be local")
+    existing = exclude.read_text(errors="replace").splitlines() if exclude.exists() else []
+    new = ["/" + p for p in missing if "/" + p not in existing]
+    if new:
+        with exclude.open("a") as out:
+            out.write("\n" + "".join(line + "\n" for line in new))
+    for p in missing:
+        if not gitx.ok(wt, ["check-ignore", "-q", p]):
+            raise StoreError(f"Ignore /{p} before writing private files")
+
+
 class Store:
     """Threads of one worktree's review. Store(wt, key=None)."""
 
@@ -534,6 +554,8 @@ class Store:
 
     def _write(self, path, th):
         text = dump_thread(th)
+        if not os.path.isdir(self.threads_dir):
+            ignore_local(self.wt, "project/reviews/")
         atomic_write(path, text)
         dst = os.path.join(self.archive_dir, "threads", os.path.basename(path))
         try:
@@ -663,6 +685,8 @@ class Store:
                 if tid in have and not overwrite:
                     continue
                 dst = have.get(tid) or os.path.join(self.threads_dir, os.path.basename(p))
+                if not os.path.isdir(self.threads_dir):
+                    ignore_local(self.wt, "project/reviews/")
                 with open(p, encoding="utf-8") as f:
                     atomic_write(dst, f.read())
                 done.append(tid)

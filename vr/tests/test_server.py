@@ -73,6 +73,15 @@ class ServerTest(unittest.TestCase):
         kw.setdefault("wt", self.repo)
         return f"{route}?{urlencode(kw)}"
 
+    def test_context_read_only_and_scoped(self):
+        path = "project/CONTEXT.md"
+        self.assertEqual(self.req("GET", self.q("/api/context"))[1]["text"], "")
+        write(self.repo, path, "Local decision")
+        self.addCleanup(os.unlink, os.path.join(self.repo, path))
+        self.assertEqual(self.req("GET", self.q("/api/context"))[:2],
+                         (200, {"wt": self.repo, "text": "Local decision"}))
+        self.assertNotEqual(self.req("GET", self.q("/api/context", wt=self.ui))[0], 200)
+
     # --- guard ---
     def test_post_without_xvr_is_403_and_no_cors(self):
         st, body, r = self.req("POST", self.q("/api/threads"),

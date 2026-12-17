@@ -188,6 +188,11 @@ class StoreOps(unittest.TestCase):
         a = anchor.capture(self.wt, "a.txt", [2, 3])
         return self.s.apply({"op": "create", "anchor": a, "body": body, **kw}, author)
 
+    def test_thread_is_local_without_project_setup(self):
+        self.create()
+        self.assertEqual(git(self.wt, "status", "--porcelain"), "")
+        self.assertFalse(os.path.exists(os.path.join(self.wt, "project", "CONTEXT.md")))
+
     def test_layout_and_key(self):
         self.assertEqual(self.s.key, "feat__x")
         th = self.create()

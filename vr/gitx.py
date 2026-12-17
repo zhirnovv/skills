@@ -669,24 +669,22 @@ def rev_list(wt, include, exclude=(), limit=2000):
 def graph(wt, base, head_rev="HEAD", limit=1000):
     """(nodes, truncated, hidden): commits base..head_rev (head_rev alone
     when base is falsy), newest first in topo order:
-    [{sha, short, parents, subject, body, author, date, aid, merge}] (body:
+    [{sha, short, parents, subject, body, note, author, date, aid, merge}] (body:
     the message after the subject line, trailing blank lines dropped; ''
     when none). truncated when there are more than limit; hidden is then
     how many are left out."""
-    # -z: records end in NUL, which no message holds; the body is the last
-    # field, so a 0x1f inside it stays in it.
-    fmt = "%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%ae%x1f%at%x1f%s%x1f%b"
+    # Each -z record is two NUL-terminated fields: metadata/message, then note.
+    fmt = "%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%ae%x1f%at%x1f%s%x1f%b%x00%N"
     rng = f"{base}..{head_rev}" if base else head_rev
-    out = run(wt, ["log", "-z", "--topo-order", f"-n{limit + 1}", f"--format={fmt}", rng, "--"])
+    out = run(wt, ["log", "-z", "--topo-order", "--no-notes", "--notes=refs/notes/vr",
+                   f"-n{limit + 1}", f"--format={fmt}", rng, "--"])
     nodes = []
-    for rec in out.split("\x00"):
-        rec = rec.strip("\n")
-        if not rec:
-            continue
+    fields = iter(out.split("\x00"))
+    for rec, note in zip(fields, fields):
         sha, sh, parents, author, date, email, at, subj, body = rec.split("\x1f", 8)
         ps = parents.split()
         nodes.append({"sha": sha, "short": sh, "parents": ps, "subject": subj,
-                      "body": body.strip("\n").rstrip(), "author": author, "date": date,
+                      "body": body.strip("\n").rstrip(), "note": note.strip("\n"), "author": author, "date": date,
                       "aid": aid(email, at), "merge": len(ps) > 1})
     truncated = len(nodes) > limit
     hidden = 0
