@@ -13,7 +13,7 @@ import { FileDiff, parseDiffFromFile, parsePatchFiles } from 'https://cdn.jsdeli
 import { $, h, put, ltr, plural, retryBtn, paneView, LINE_H } from './dom.js';
 import { baseName, dirOf, commonDir, dirLabel, annSide, rangeText, renamedFrom, LINK } from './fmt.js';
 import { get } from './api.js';
-import { S, store, isFolded, setFolded, migrateLegacyFolds, emit, on, effectiveStyle, legacyViewed, dropLegacy } from './state.js';
+import { S, store, isFolded, setFolded, migrateLegacyFolds, emit, on, effectiveStyle, effectiveOverflow, legacyViewed, dropLegacy } from './state.js';
 import { validFilter, wantsHidden, inInbox, inboxClear, clearNote, foldWhy } from './viewfilter.js';
 import { createUndo, revertKeys, groupText, undoneText } from './undo.js';
 import { fileState, keysOf, keysOfUnits, nodeState, dedupe, seenKey, adoptKeys } from './review.js';
@@ -541,7 +541,7 @@ export function renderFile(f) {
     lineDiffType: 'word-alt',
     themeType: 'system',
     theme: { dark: 'github-dark-dimmed', light: 'github-light-high-contrast' },
-    overflow: 'scroll',
+    overflow: effectiveOverflow(),
     disableFileHeader: true,
     hunkSeparators: 'line-info',
     enableLineSelection: true,
@@ -826,6 +826,8 @@ function buildFolders(files) {
 // Writes d.collapsed and the folder's viewed control (an action while some
 // files are unviewed; a state plus Undo once all are).
 function renderFolderHead(d) {
+  // A single file at the root already has identical fold and Viewed controls.
+  d.head.hidden = !d.dir && d.files.length === 1 && !d.collapsed;
   d.el.classList.toggle('collapsed', !!d.collapsed);
   d.toggleBtn.setAttribute('aria-expanded', String(!d.collapsed));
   d.toggleBtn.setAttribute('aria-label', `${d.collapsed ? 'Expand' : 'Collapse'} folder ${d.dir || '/'}`);

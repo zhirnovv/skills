@@ -6,7 +6,7 @@ import { $, $$, h, put } from './dom.js';
 import { get } from './api.js';
 import { toast } from './toast.js';
 import { baseName } from './fmt.js';
-import { S, store, effectiveStyle, on } from './state.js';
+import { S, store, effectiveStyle, effectiveOverflow, on } from './state.js';
 import { FILTERS, LABEL, TITLE } from './viewfilter.js';
 import { loadDiff, start, switchBase } from './data.js';
 import { resetEstimates, setViewFilter } from './files.js';
@@ -85,7 +85,7 @@ export function setStyle(s) {
 // or unified at phone width or in a narrow diff pane; layout.initNarrow
 // emits 'narrow' when either changes).
 export function applyStyle() {
-  const s = effectiveStyle();
+  const s = effectiveStyle(), overflow = effectiveOverflow();
   // Split chosen but the pane is too narrow: the button shows it paused.
   const paused = s !== S.diffStyle;
   const sb = $('#style button[data-style="split"]');
@@ -94,10 +94,10 @@ export function applyStyle() {
     setTip(sb, paused ? 'Split is paused: the diff pane is too narrow, so files show unified. It resumes when the pane is wider.' : '');
   }
   for (const f of S.files) {
-    if (f.diffStyle === s) continue;
+    if (f.diffStyle === s && (!f.inst || f.inst.options.overflow === overflow)) continue;
     f.diffStyle = s;
     if (!f.inst) continue;
-    f.inst.setOptions({ ...f.inst.options, diffStyle: s });
+    f.inst.setOptions({ ...f.inst.options, diffStyle: s, overflow });
     // Range selectors differ per style: the redraw ends in afterFileRender
     // (files.js onPostRender), which repaints and re-applies the key cursor.
     f.inst.rerender();
@@ -134,6 +134,7 @@ function applyBase() {
   }
   inp.blur();
   if ((v || null) === S.base) return renderBase();
+  $('#view-options').hidePopover();
   switchBase(v);
 }
 
@@ -147,6 +148,7 @@ async function loadRefs() {
 }
 
 export function pickBase() {
+  $('#view-options').showPopover();
   const inp = $('#base');
   inp.focus();
   inp.select();

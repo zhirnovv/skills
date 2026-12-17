@@ -32,10 +32,22 @@ export function applyLayout() {
   if (L.win) b.dataset.win = L.win;
 }
 
-// Show or hide a side pane (file tree / conversations); remembered per browser.
-// While a zone is maximized: asking for the maximized pane restores the
-// layout (its hidden state untouched); showing another pane restores the
-// layout and shows it. A hide is never stored while maximized.
+// On phones, the side panes stack above the diff. Start with code and
+// restore the desktop layout when the viewport grows again.
+export function initPanes() {
+  const phone = matchMedia(NARROW);
+  const restore = () => {
+    S.layout.hidden.left = phone.matches || store.get('hide-left', false);
+    S.layout.hidden.right = !S.draft && (phone.matches || !store.get('show-threads', false));
+  };
+  restore();
+  applyLayout();
+  phone.addEventListener('change', () => {
+    reflow(restore);
+    if (S.layout.hidden[PANE[S.layout.win]]) emit('set-win', 'diff');
+  });
+}
+
 export function setPane(side, show) {
   const L = S.layout;
   if (L.max) {
@@ -48,7 +60,6 @@ export function setPane(side, show) {
   reflow(() => {
     L.max = null;
     L.hidden[side] = !show;
-    store.set('hide-' + side, !show);
   });
   if (wasMax) emit('max-toggled');
 }
@@ -56,11 +67,6 @@ export function setPane(side, show) {
 function restoreMax() {
   setMax(null);
   emit('max-toggled');
-}
-
-// The header buttons: toggle what the button shows (off while maximized).
-export function clickPane(side) {
-  setPane(side, !paneShown(side));
 }
 
 // One zone fills the window (diff, threads or tree); null restores the layout.
@@ -76,7 +82,7 @@ function reflow(fn) {
   emit('layout-will-change');
   fn();
   applyLayout();
-  placeResizers();
+  applyWidths();
   emit('layout-changed');
 }
 
@@ -106,6 +112,12 @@ export function togglePane(w) {
   const wasMax = S.layout.max;
   const show = !paneShown(side);
   setPane(side, show);
+  // Only an explicit toggle sets a preference. Opening an inline thread
+  // or writing a comment should not permanently pin the conversation pane.
+  if (!matchMedia(NARROW).matches && !wasMax) {
+    if (side === 'left') store.set('hide-left', !show);
+    else store.set('show-threads', show);
+  }
   if (!show && wasMax !== w && S.layout.win === w) emit('set-win', 'diff');
 }
 
@@ -289,7 +301,7 @@ function setTreeShut(shut) {
 // --- the commit graph / file tree split (the left pane) ----------------------------
 
 // The graph section (#graph-box) is as tall as its rows, up to a cap:
-// 35% of the pane by default, or the height the split handle (#graph-split)
+// 44% of the pane by default, or the height the split handle (#graph-split)
 // was dragged to (stored per browser). Arrow keys move it (Shift: bigger
 // steps), double-click resets. The section scrolls on its own beyond it.
 const GRAPH_MIN = 64;

@@ -95,7 +95,7 @@ const isCommit = (m, id) => !!(m.byId.get(id) || {}).node;
 const STATE_TEXT = {
   read: () => '✓',
   partly: (st) => `${st.k}/${st.n}`,
-  unread: (st) => `${st.k}/${st.n}`,
+  unread: () => '',
   changed: () => 'changed',
   unknown: () => '?',
   empty: () => '',
@@ -137,16 +137,6 @@ function laneSvg(lr, g) {
   return svg;
 }
 
-const REF_MAX = 3;
-function refChips(refs) {
-  const rs = refs || [];
-  const chip = (r) => h('span', { class: `gref ${r.kind}`, title: `${r.kind === 'head' ? 'HEAD' : r.kind === 'current' ? 'branch (checked out)' : r.kind}: ${r.name}` }, r.name);
-  return h('span', { class: 'grefs' },
-    ...rs.slice(0, REF_MAX).map(chip),
-    rs.length > REF_MAX ? h('span', { class: 'gref gmore wide', title: rs.slice(REF_MAX).map((r) => r.name).join('\n') }, `+${rs.length - REF_MAX}`) : null,
-    rs.length > 1 ? h('span', { class: 'gref gmore narrow', title: rs.slice(1).map((r) => r.name).join('\n') }, `+${rs.length - 1}`) : null);
-}
-
 // The state of a pickable row (a commit, or the uncommitted changes).
 function rowState(m, id) {
   const units = id === W ? m.log.worktree.units : m.byId.get(id).node.units;
@@ -156,7 +146,8 @@ function rowState(m, id) {
 function rowTitle(m, id, st) {
   if (id === W) return `The uncommitted changes (worktree)\n${stateSentence(st)}`;
   const n = m.byId.get(id).node;
-  return `${n.sha}\n${n.author} · ${n.date}\n${stateSentence(st)}`;
+  const refs = (n.refs || []).map((ref) => ref.name).join(', ');
+  return `${n.subject}\n${n.sha}${refs ? ' · ' + refs : ''}\n${n.author} · ${n.date}\n${stateSentence(st)}`;
 }
 
 function rowEl(m, lr, g, sel) {
@@ -165,8 +156,8 @@ function rowEl(m, lr, g, sel) {
   const kids = (cls) => [laneSvg(lr, g), h('span', { class: cls, style: `left:${g.x(lr.col)}px` })];
   if (id === 'base') {
     const found = m.log.baseFound !== false;
-    return h('div', { class: 'gnode base' + (found ? '' : ' warn'), title: found ? `The merge-base with ${S.baseRef}: where this branch starts` : `${S.baseRef} was not found (or shares no history with HEAD): the graph starts at the root commit` },
-      ...kids('gdot base'), h('code', null, shortSha(m.log.base)),
+    return h('div', { class: 'gnode base' + (found ? '' : ' warn'), title: found ? `Branch starts at ${S.baseRef} · ${shortSha(m.log.base)}` : `${S.baseRef} was not found (or shares no history with HEAD): the graph starts at the root commit` },
+      ...kids('gdot base'),
       h('span', { class: 'subj' }, found ? S.baseRef : `root: ${S.baseRef} not found`));
   }
   if (id === 'more') {
@@ -186,11 +177,8 @@ function rowEl(m, lr, g, sel) {
     onclick: (e) => pickCommit(id, e.shiftKey),
   },
   ...kids(`gdot gs-${st.state}${on ? ' sel' : ''}`),
-  h('code', null, n ? shortSha(n.sha) : ''),
   h('span', { class: 'subj' }, n && n.note ? h('span', { class: 'has-note', title: 'Has a Git note' }, '◇ ') : null, n ? n.subject : 'Uncommitted changes'),
-  n ? refChips(n.refs) : h('span', { class: 'grefs' }),
-  h('span', { class: `gstate gs-${st.state}` }, STATE_TEXT[st.state](st)),
-  h('span', { class: 'gdate muted small' }, n ? (n.date || '').slice(0, 10) : ''));
+  h('span', { class: `gstate gs-${st.state}` }, STATE_TEXT[st.state](st)));
 }
 
 // The rows the diff shows the changes of, highlighted.
@@ -315,6 +303,7 @@ function wire() {
 // <Space>cc: focus the selected commit (else the first) in the graph; j / k
 // walk it, Enter views one, Shift-Enter a range, x marks, Esc leaves.
 export function focusGraph() {
+  if (S.layout.hidden.left || S.layout.max) emit('set-win', 'tree');
   if (S.logStale) loadLog();
   const list = $('#commits-list');
   const items = menuItems(list);

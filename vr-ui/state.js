@@ -230,6 +230,10 @@ export const SPLIT_MIN = 720;
 // The diff style files render in: the setting, except that phone widths and
 // a narrow diff pane always get unified (without changing the stored
 // setting).
+export function effectiveOverflow() {
+  return isNarrow() || S.centerNarrow ? 'wrap' : 'scroll';
+}
+
 export function effectiveStyle() {
   return isNarrow() || S.centerNarrow ? 'unified' : S.diffStyle;
 }

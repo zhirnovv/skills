@@ -23,7 +23,10 @@ Vasily's personal skills, as a Claude Code plugin. Its skills load as
 ## Everyday use
 
 Start working in any worktree. Review commits with `vr open` and leave a
-comment where you want to discuss something. Ask Claude to address it.
+comment where you want to discuss something. Run `/v:review` to follow up.
+The desktop opens with navigation and code. On phones the diff comes first.
+Use **Threads** to see conversations, **Context** for a quick read, and
+**View** to change the base or switch between unified and split diffs.
 Use **All code** for the full branch diff including local edits. **Viewed**
 tracks the changes you read. Context has no effect on review state.
 

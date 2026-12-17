@@ -132,7 +132,7 @@ export function defineBindings() {
   map('<S-Esc>', 'Windows', 'maximize the focused zone / restore (works in text boxes too)', () => toggleMax(), { displayOnly: true, id: 'layout.maximize', tip: 'Maximize the focused zone / restore' });
 
   // Leader
-  map('<Space>e', 'Leader', 'show / hide the file tree (the keys stay in their window, unless it is the one hidden)', () => togglePane('tree'), { id: 'pane.files', tip: 'Show / hide files and diff controls' });
+  map('<Space>e', 'Leader', 'show / hide the file tree (the keys stay in their window, unless it is the one hidden)', () => togglePane('tree'), { id: 'pane.files', tip: 'Show / hide commits and files' });
   map('<Space>t', 'Leader', 'show / hide the thread list (the keys stay in their window, unless it is the one hidden)', () => togglePane('threads'), { id: 'pane.threads', tip: 'Show / hide threads' });
   map('<Space>d', 'Leader', 'unified / split diff', () => setStyle(S.diffStyle === 'split' ? 'unified' : 'split'), { id: 'diff.style', tip: 'Unified / split diff' });
   map('<Space>r', 'Leader', 'refresh', () => refresh(), { id: 'refresh', tip: 'Refresh' });

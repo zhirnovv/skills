@@ -118,6 +118,7 @@ function run(m) {
 export function onKey(e) {
   if (e.defaultPrevented || e.isComposing || e.metaKey || e.altKey) return;
   const t = e.target;
+  if (e.key === 'Escape' && document.querySelector('#top :popover-open')) return;
   if (editable(t)) {
     // Typing never finishes a sequence started outside the box.
     if (reset()) status();

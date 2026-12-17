@@ -4,7 +4,7 @@ export const $ = (sel) => document.querySelector(sel);
 export const $$ = (sel, root) => [...(root || document).querySelectorAll(sel)];
 
 // Height of one diff row in px: --diffs-line-height in style.css.
-export const LINE_H = 20;
+export const LINE_H = 24;
 
 export function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);

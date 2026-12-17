@@ -118,6 +118,10 @@ export function renderTree() {
   const count = totalText(shown.length, S.files.length);
   put($('#tree-total'), h('b', null, count + ' '), diffStat(add, del));
   $('#tree-total').title = count;
+  const flat = S.folders.size === 1 && S.folders.has('');
+  $('#tree').classList.toggle('flat', flat);
+  $('#tree-fold').hidden = $('#tree-unfold').hidden = flat;
+  $('#left-scroll').classList.toggle('short-list', S.files.length <= 6);
   renderNote(S.inboxClear ? clearNote(S.files.length) : hiddenNote(S.hiddenCount));
   // A folder row counts the threads of the files it shows: all of them,
   // or under the filter only the matching ones.
@@ -132,7 +136,7 @@ export function renderTree() {
     const dir = d.dir;
     const folded = !!(d && d.treeShut) && !q;
     const m = match.has(f) ? match.get(f).at : null;
-    if (dir !== lastDir) {
+    if (dir !== lastDir && (dir || folded || S.folders.size > 1)) {
       const label = relDir(dir, S.commonDir);
       // The folder row marks the part of its first file's match in the
       // folder (the label starts after the shared prefix).

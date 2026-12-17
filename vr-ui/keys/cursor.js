@@ -33,7 +33,7 @@ export function diffRows() {
   const rows = [];
   for (const d of S.folders ? S.folders.values() : []) {
     if (d.files.every((f) => f.filtered)) continue;
-    rows.push({ kind: 'folder', d, key: 'd:' + d.dir });
+    if (!d.head.hidden) rows.push({ kind: 'folder', d, key: 'd:' + d.dir });
     if (d.collapsed) continue;
     for (const f of d.files) {
       if (f.filtered) continue;

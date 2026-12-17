@@ -1013,7 +1013,7 @@ bus (`on`/`emit`).
   sidebar's `#graph-box`, header `#graph-sum`: 'N of M to read' or 'all M
   read' (`.done`), over the review order) from `S.log`. Rows: the
   uncommitted changes (`worktree`, when `/api/graph` has `worktree`), the
-  commits, then the base (its short sha and `S.baseRef`, or 'root: <base>
+  commits, then the base (`S.baseRef`, or 'root: <base>
   not found' with `.warn`) or, when `truncated`, '<hidden> older commits
   not shown'. A commit row is `button.gnode[data-sha]` (`.on` and
   `aria-current="true"` in the selection, `.wt` for the worktree; the
@@ -1022,10 +1022,8 @@ bus (`on`/`emit`).
   none`, non-scaling strokes; a diagonal is a cubic with its control
   points at the row's vertical middle; stubs dashed), an HTML
   `.gdot.gs-<state>` (`.sel` when selected) at the lane's x, then
-  `<code>` short sha, `.subj`, `.grefs` (`.gref.<kind>`; in the sidebar
-  one plus '+n'), `.gstate` ('✓', 'k/n', 'changed', '?', '' for empty)
-  and `.gdate` (hidden in the sidebar); the title holds the sha, author,
-  date and the state in words. The base and 'more' rows are divs (the
+  `.subj` and `.gstate`. The tooltip carries the full subject, sha, refs,
+  author, date and the state in words. The base and 'more' rows are divs (the
   keys skip them). Lanes: 12px each up to 12, squeezed beyond;
   `--glanes` on `.grows` pads every row past them. `renderCommits()`
   (an `{inPlace}` argument is ignored): the loading, gone, error (Retry)
@@ -1331,7 +1329,7 @@ bus (`on`/`emit`).
   per target and path for every card until the next diff. Event chips
   (`EV`) keep labels for the legacy `ask-answer`, `ask-fix` and `late`
   events, and a legacy `run` id shows as a mono badge.
-- `layout.js`: pane show/hide (`paneShown`, `clickPane`; `togglePane(w)`,
+- `layout.js`: pane show/hide (`paneShown`, `initPanes`, `togglePane(w)`,
   Space e / Space t, leaves the keyboard window alone on show and moves it
   to the diff only when the pane it was in hides), maximize (pane
   geometry changes go through `reflow`, which emits 'layout-will-change'
@@ -1442,7 +1440,7 @@ bus (`on`/`emit`).
   colours, type sizes (11/12/13/14, 16 for the brand), spacing and radii
   (4/6/8/999) are `:root` tokens; the dark block (`prefers-color-scheme`
   and `:root[data-theme=dark]`) redefines colours only. `--diffs-line-height`
-  is 20px (= `LINE_H`); `--h-dhead` is read by `keys/cursor.js`. No
+  is 24px (= `LINE_H`); `--h-dhead` is read by `keys/cursor.js`. No
   `!important` except `[hidden]`. Stacks under 900px. One single-select
   primitive (`.seg`: compare, diff style, panes, thread filters); controls
   in one row share a height (28px). `--focus` is solid; `--add-fg` /
@@ -1500,7 +1498,7 @@ bus (`on`/`emit`).
   `"refs"`); `hello.viewedRev`.
 - Creating a thread posts `rev = diff.target`, `base = diff.base`; reads
   re-list `/api/threads?target=&base=` with the diff's own shas.
-- localStorage (try/catch, per viewer): `vr:diffStyle`, `vr:filter`, `vr:hide-left`, `vr:hide-right` (pane toggles,
+- localStorage (try/catch, per viewer): `vr:diffStyle`, `vr:filter`, `vr:hide-left`, `vr:show-threads` (desktop pane toggles,
   keys Space e / Space t), `vr:fileFilter` (`inbox` | `all`; an older
   vr's `vr:sort` and `vr:viewFilter` are removed at start), `vr:graph-h`
   (the commits section's height cap, px), `vr:folds:<wt>` (`{diff, tree}` shut folders per

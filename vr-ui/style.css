@@ -19,8 +19,8 @@
   /* code in the diff (@pierre/diffs reads these through its shadow DOM);
      --diffs-line-height is dom.js LINE_H */
   --diffs-font-family: var(--mono);
-  --diffs-font-size: 13px;
-  --diffs-line-height: 20px;
+  --diffs-font-size: 14px;
+  --diffs-line-height: 24px;
   --diffs-font-features: "calt" 1, "liga" 0;
   /* the library's line selection (the key cursor, visual mode) in the
      accent, so it reads as a selection, never as a comment range */
@@ -29,12 +29,12 @@
 
   /* space: a 4px grid */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
-  --h-bar: 44px; --h-status: 24px; --h-fhead: 36px; --h-dhead: 32px; --center-pad: 16px;
-  --h-ctl: 28px; --h-ctl-sm: 24px; --h-row: 28px;
+  --h-bar: 54px; --h-status: 24px; --h-fhead: 44px; --h-dhead: 32px; --center-pad: 24px;
+  --h-ctl: 28px; --h-ctl-sm: 24px; --h-row: 36px;
   /* what covers the top of the view above the sticky heads (folder, file,
      threads): nothing while the panes scroll; the header when the page
      does (10. responsive) */
-  --stick-top: 0px;
+  --stick-top: 0px; --gutter: clamp(20px, 2.5vw, 44px);
 
   /* radius: no other values */
   --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-full: 999px;
@@ -45,10 +45,10 @@
   --backdrop: rgb(0 0 0 / .35);
 
   /* colour, light */
-  --bg: #ffffff; --bg-subtle: #f6f8fa; --bg-muted: #eff2f5; --bg-raised: #ffffff;
+  --bg: #ffffff; --bg-subtle: #f8f9fb; --bg-muted: #eff2f5; --bg-raised: #ffffff;
   --fg: #1f2328; --fg-muted: #59636e; --fg-subtle: #656d76;
   --border: #d1d9e0; --border-muted: #e6eaef;
-  --accent: #0969da; --accent-subtle: #ddf4ff; --on-accent: #ffffff;
+  --accent: #0969da; --accent-subtle: #e8f1fe; --on-accent: #ffffff;
   --focus: #0969da;
   --success: #1a7f37; --success-subtle: #dafbe1;
   --danger: #cf222e; --danger-subtle: #ffebe9;
@@ -325,7 +325,7 @@ kbd {
   display: flex; align-items: center;
   background: var(--bg); border-bottom: 1px solid var(--border);
 }
-#top .row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); }
+#top .row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
 .brand { font-size: var(--fs-xl); line-height: var(--lh-md); font-weight: 600; color: var(--fg); }
 .live { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--fg-subtle); }
 .live.ok { background: var(--success); }
@@ -336,7 +336,7 @@ kbd {
 /* The diff column holds the commit bar over the diff, which scrolls
    under it; the side panes span both rows. */
 #main {
-  --left-w: 300px; --right-w: 380px;
+  --left-w: 310px; --right-w: 380px;
   position: relative; flex: 1 1 auto; min-height: 0;
   display: grid; grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
   grid-template-rows: auto minmax(0, 1fr);
@@ -350,7 +350,7 @@ body.hide-left #main { grid-template-columns: minmax(0, 1fr) var(--right-w); gri
 body.hide-right #main { grid-template-columns: var(--left-w) minmax(0, 1fr); grid-template-areas: "left bar" "left center"; }
 body.hide-left.hide-right #main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "center"; }
 body.hide-left #left, body.hide-right #right { display: none; }
-/* Left: diff controls on top (their menus overflow into the code), files below. */
+/* Left: commit graph above the file tree. */
 #left {
   position: relative; z-index: 8; min-height: 0; overflow: visible;
   display: flex; flex-direction: column;
@@ -359,11 +359,11 @@ body.hide-left #left, body.hide-right #right { display: none; }
 #left-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
 /* the commits section: as tall as its rows up to a cap (the split handle
    sets it: layout.initGraphSplit), scrolling on its own */
-#graph-box { flex: 0 0 auto; max-height: 35%; min-height: 0; overflow: auto; border-bottom: 1px solid var(--border-muted); }
-.ghead { position: sticky; top: 0; z-index: 2; padding: var(--sp-2) var(--sp-3) var(--sp-1) var(--sp-4); font-size: var(--fs-sm); line-height: var(--lh-sm); background: var(--bg-subtle); }
-#graph-sum { margin-left: auto; }
+#graph-box { flex: 0 0 auto; max-height: 44%; min-height: 0; overflow: auto; border-bottom: 1px solid var(--border-muted); }
+.ghead { position: sticky; top: 0; z-index: 2; padding: 20px 20px 12px; font-size: var(--fs-md); line-height: var(--lh-md); background: var(--bg-subtle); }
+#graph-sum { margin-left: auto; font-weight: 400; }
 #graph-sum.done { color: var(--success); }
-.glist { padding: 0 var(--sp-1) var(--sp-2); }
+.glist { padding: 0 10px 14px; }
 .hsplit { flex: none; height: 7px; margin: -4px 0 -3px; position: relative; z-index: 3; cursor: row-resize; touch-action: none; }
 .hsplit::after { content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 1px; background: transparent; transition: background .1s; }
 .hsplit:hover::after, body.resizing-v .hsplit::after { top: 2px; height: 2px; background: var(--accent); }
@@ -374,17 +374,18 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 #commitbar[hidden] { display: none !important; }
 #commitbar {
   min-width: 0; max-height: 45vh; overflow: auto; position: relative; z-index: 9;
-  padding: var(--sp-2) var(--sp-4) var(--sp-3); background: var(--bg); border-bottom: 1px solid var(--border);
+  padding: 24px var(--gutter) 0; background: var(--bg); container: review / inline-size;
 }
-.cb-nav { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.cb-nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .cb-nav .btn:disabled { opacity: .45; cursor: default; }
 .cb-pos { min-width: 5ch; text-align: center; font: var(--fs-sm)/var(--lh-sm) var(--mono); color: var(--fg-muted); white-space: nowrap; }
 .cb-mini { display: none; min-width: 0; overflow: hidden; font-weight: 600; line-height: var(--lh-sm); font-size: var(--fs-md); -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .cb-done { white-space: nowrap; color: var(--success); }
 .cb-next { flex: none; }
-.cb-subj { margin: var(--sp-2) 0 var(--sp-1); font-size: 18px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.cb-subj { margin: 0 0 8px; font-size: 21px; letter-spacing: -.025em; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
 .cb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh-sm); }
-.cb-meta code { color: var(--accent); }
+.cb-meta { color: var(--fg-muted); }
+.cb-meta code { color: inherit; }
 .cb-state { padding: 0 var(--sp-1); font: var(--fs-xs)/var(--lh-xs) var(--mono); color: var(--fg-muted); border: 1px solid var(--border); border-radius: var(--r-sm); white-space: nowrap; }
 .cb-state.gs-read { color: var(--success); border-color: var(--success); }
 .cb-state.gs-changed { color: var(--warning); border-color: var(--warning); background: var(--warning-subtle); }
@@ -402,7 +403,7 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 }
 .inbox-note[hidden] { display: none; }
 .inbox-ok { color: var(--success); font-weight: 600; }
-.inbox-note + #files { padding-top: var(--sp-3); }
+.inbox-note:not([hidden]) + #files { padding-top: var(--sp-3); }
 #center { min-width: 0; min-height: 0; overflow: auto; scroll-padding-top: var(--h-dhead); background: var(--bg); }
 #right {
   min-height: 0; overflow: auto;
@@ -434,40 +435,26 @@ body[data-max] .resizer { display: none; }
 .phead { display: flex; align-items: center; gap: var(--sp-2); }
 
 /* ===== 5. left: diff controls, file tree ================================ */
-.lhead { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border-muted); }
-.lhead select { width: 100%; }
 .range { font: var(--fs-sm)/var(--lh-sm) var(--mono); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .range.warn { color: var(--warning); }
 .base-row { flex-wrap: nowrap; }
 #base { flex: 1; min-width: 0; font: var(--fs-sm)/var(--lh-sm) var(--mono); }
 .lrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-/* The compare modes have a row to themselves; Commits and the diff style
-   share the next. */
-.lhead > .seg { align-self: flex-start; max-width: 100%; }
 /* --- the commit graph (graph.js), in the sidebar: one row per commit,
    each with its own lane SVG (stretched to the row; strokes keep their
-   width) and an HTML dot, so rows are self-contained. In the sidebar a row
-   shows the sha, subject, one ref and the state; the date is in its
-   tooltip. --- */
+   width) and a state dot. Full commit metadata stays in the tooltip. */
 .grows { display: flex; flex-direction: column; }
-.glist .gnode .gdate { display: none; }
-.glist .grefs .gref:not(.gmore):nth-child(n+2), .glist .gref.gmore.wide { display: none; }
-.glist .gref.gmore.narrow { display: inline; }
-.glist .gref { max-width: 10ch; }
 .gnode {
-  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: var(--sp-2); align-items: center;
-  height: var(--h-row); min-height: var(--h-ctl); overflow: hidden; padding: 0 var(--sp-2) 0 calc(var(--glanes, 0px) + var(--sp-2));
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); align-items: center;
+  min-height: 38px; overflow: hidden; padding: 9px var(--sp-2) 0 calc(var(--glanes, 0px) + var(--sp-2));
   font: inherit; color: inherit; text-align: left; white-space: nowrap; background: none; border: 0; border-radius: var(--r-sm);
 }
 button.gnode { cursor: pointer; }
 button.gnode:hover { background: var(--bg-muted); }
 button.gnode:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.gnode code { font-size: var(--fs-sm); color: var(--fg-muted); }
 .gnode .subj { overflow: hidden; text-overflow: ellipsis; }
-.gnode.wt .subj { font-style: italic; }
-.gnode.on { background: var(--accent-subtle); }
+.gnode.on { background: var(--accent-subtle); color: var(--accent); font-weight: 500; }
 button.gnode.on:hover { background: var(--accent-subtle); }
-.gnode.on code { color: var(--accent); }
 .gnode.base, .gnode.more { color: var(--fg-muted); cursor: default; }
 .gnode.base.warn .subj { color: var(--warning); }
 .glane { position: absolute; left: 0; top: 0; height: 100%; pointer-events: none; overflow: visible; }
@@ -484,14 +471,6 @@ button.gnode.on:hover { background: var(--accent-subtle); }
 .gdot.gs-changed { border-color: var(--warning); background: var(--warning-subtle); }
 .gdot.gs-empty, .gdot.gs-unknown, .gdot.base { width: 6px; height: 6px; margin: -3px 0 0 -3px; border-color: var(--border); background: var(--border); }
 .gdot.sel { border-color: var(--accent); border-width: 2.5px; }
-.grefs { display: inline-flex; gap: var(--sp-1); min-width: 0; }
-.gref {
-  max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-1);
-  font: var(--fs-xs)/var(--lh-xs) var(--mono); color: var(--fg-muted); background: var(--bg-muted); border-radius: var(--r-sm);
-}
-.gref.current, .gref.head { color: var(--accent); background: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
-.gref.tag { color: var(--fg); }
-.gref.gmore.narrow { display: none; }
 .gstate { min-width: 3ch; text-align: right; font: var(--fs-xs)/var(--lh-xs) var(--mono); color: var(--fg-muted); }
 .gstate.gs-read { color: var(--success); }
 .gstate.gs-changed { color: var(--warning); padding: 0 var(--sp-1); border-radius: var(--r-sm); background: var(--warning-subtle); }
@@ -502,7 +481,7 @@ button.gnode.on:hover { background: var(--accent-subtle); }
    (.tree-ctl) don't fit on one row (a narrow pane, a long filter label),
    the controls move to a row of their own, right-aligned, and wrap
    within it rather than overflow the pane. */
-.tree-head { flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.tree-head { flex-wrap: wrap; gap: var(--sp-1); padding: 16px 18px 12px 20px; font-size: var(--fs-md); line-height: var(--lh-md); }
 #tree-total { flex: 1 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-ctl { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-1); flex: 0 1 auto; max-width: 100%; margin-left: auto; }
 .tree-ctl > .btn, .tree-ctl > .menu { flex: none; }
@@ -561,7 +540,7 @@ button.gnode.on:hover { background: var(--accent-subtle); }
 .st-renamed { color: var(--accent); }
 
 /* ===== 6. center: folders, files ======================================== */
-#files { padding: var(--center-pad) var(--sp-4) 40vh; }
+#files { padding: var(--center-pad) var(--gutter) 40vh; }
 .placeholder { padding: var(--sp-4) var(--sp-5); color: var(--fg-muted); }
 #diff-status { padding: var(--sp-6); text-align: center; }
 #diff-status .btn { margin-top: var(--sp-3); }
@@ -877,9 +856,9 @@ button.gnode.on:hover { background: var(--accent-subtle); }
   font: var(--fs-sm)/var(--h-status) var(--mono); white-space: nowrap; overflow: hidden;
   background: var(--bg-subtle); border-top: 1px solid var(--border);
 }
-.sl-mode { align-self: stretch; padding: 0 var(--sp-3); font-weight: 600; letter-spacing: .03em; color: var(--on-accent); background: var(--accent); }
-.sl-mode.sl-visual { background: var(--warning); }
-.sl-mode.sl-insert { background: var(--success); }
+.sl-mode { align-self: stretch; padding: 0 var(--sp-3); font-weight: 600; letter-spacing: .03em; color: var(--fg-muted); background: var(--bg-muted); }
+.sl-mode.sl-visual { color: var(--on-accent); background: var(--warning); }
+.sl-mode.sl-insert { color: var(--on-accent); background: var(--success); }
 .sl-win { flex: none; color: var(--fg-muted); }
 .sl-loc { flex: 0 1 auto; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; }
 .sl-thread { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
@@ -890,11 +869,7 @@ button.gnode.on:hover { background: var(--accent-subtle); }
 .sl-help:hover { color: var(--fg); }
 
 /* ===== 9. keyboard layer (keys/) ======================================== */
-/* The focused window: a 2px underline on its pane's header (the diff has
-   none of its own: a sticky line at the top of the pane stands in). */
-body[data-win="tree"] .lhead, body[data-win="threads"] .rhead { box-shadow: inset 0 -2px var(--accent); }
-#center::before { content: ""; position: sticky; top: var(--stick-top); z-index: 7; display: block; height: 2px; margin-bottom: -2px; }
-body[data-win="diff"] #center::before { background: var(--accent); }
+/* The status line identifies the active keyboard pane. */
 /* Cursor rows: a diff line uses the library's selection; headers, tree rows,
    and thread rows get an inset bar. */
 .dhead.kcur, .fhead.kcur, .crow.cur { box-shadow: inset 2px 0 var(--accent); }
@@ -935,7 +910,7 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
   .crow-badges { flex-basis: 100%; margin-left: calc(8px + var(--sp-2)); }
 }
 
-/* Phone: one column, threads first; the page scrolls, the status line stays. */
+/* Phone: one column, any opened panes above the code; the page scrolls, the status line stays. */
 @media (max-width: 900px) {
   /* the page scrolls: a file jumped to lands below the sticky folder header */
   /* the header stays (Refresh, the server-down warning), and
@@ -950,14 +925,13 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
   #right { order: 1; overflow: visible; border-left: 0; border-bottom: 1px solid var(--border); }
   #left { order: 2; border-right: 0; border-bottom: 1px solid var(--border); }
   #left-scroll { overflow: visible; }
-  #graph-box { max-height: 40vh; }
   .hsplit { display: none; }
   #commitbar { display: contents; }
   .cb-nav { order: 3; position: sticky; top: var(--page-top); z-index: 20; padding: var(--sp-2) var(--sp-3); background: var(--bg); border-bottom: 1px solid var(--border); }
   #commitbar.head-out .cb-mini { display: -webkit-box; }
-  .cb-head { order: 3; padding: 0 var(--sp-3) var(--sp-3); background: var(--bg); border-bottom: 1px solid var(--border); }
+  .cb-head { order: 3; padding: var(--sp-4); background: var(--bg); border-bottom: 1px solid var(--border); }
   #center { order: 4; overflow: visible; }
-  #files { padding: var(--sp-2) var(--sp-2) var(--sp-6); }
+  #files { padding: 16px 10px var(--sp-6); }
   .resizer, #style { display: none; }
   #tree-toggle { display: inline-flex; }
   body.tree-shut #tree-filter, body.tree-shut #tree, body.tree-shut .tprefix, body.tree-shut #tree-note { display: none; }
@@ -970,10 +944,7 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
      than be cut */
   .conn { flex-shrink: 1; white-space: normal; padding-block: 2px; font-size: var(--fs-xs); line-height: 14px; border-radius: var(--r-md); }
   .kh-row { grid-template-columns: 88px 1fr; }
-  /* the commit graph: no dates, one ref chip and a count */
-  .gnode .gdate { display: none; }
-  .grefs .gref:not(.gmore):nth-child(n+2), .gref.gmore.wide { display: none; }
-  .gref.gmore.narrow { display: inline; }
+
 }
 
 /* ===== 11. forced colors ================================================ */
@@ -984,12 +955,11 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
   .seg > button.on, .seg > button[aria-pressed="true"], .gnode.on, .menu > summary.on {
     forced-color-adjust: none; background: SelectedItem; color: SelectedItemText;
   }
-  .seg > button.on .n, .seg > button[aria-pressed="true"] .n, .gnode.on code { color: inherit; }
+  .seg > button.on .n, .seg > button[aria-pressed="true"] .n { color: inherit; }
   /* a selected row keeps author colours (forced-color-adjust is
      inherited): its texts, chips and state in SelectedItemText, and its
      fill on hover; its focus ring in a system colour */
-  .gnode.on .gstate, .gnode.on .gref, .gnode.on .gdate, .gnode.on .subj { color: inherit; background: transparent; }
-  .gnode.on .gref.current, .gnode.on .gref.head { box-shadow: none; }
+  .gnode.on .gstate, .gnode.on .subj { color: inherit; background: transparent; }
   button.gnode.on:hover { background: SelectedItem; }
   button.gnode:focus-visible { outline-color: Highlight; }
   .gnode.on:focus-visible { outline-color: SelectedItemText; }
@@ -1007,12 +977,12 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
   .gnode.on .gdot { border-color: SelectedItemText; background: SelectedItem; }
   .gnode.on .gdot.gs-read { background: SelectedItemText; }
   .gnode.on .gdot.gs-partly { background: linear-gradient(90deg, SelectedItemText 50%, SelectedItem 50%); }
-  .gstate.gs-changed, .gref { border: 1px solid; }
+  .gstate.gs-changed { border: 1px solid; }
   .seg > button.paused { border-color: CanvasText; }
   /* cursor rows and the focused window: an outline for the inset bars */
   .dhead.kcur, .fhead.kcur, .crow.cur, #tree .kcur { outline: 2px solid Highlight; outline-offset: -2px; }
   .thread.open > .crow.cur { outline: none; }
-  body[data-win="tree"] .lhead, body[data-win="threads"] .rhead { border-bottom: 2px solid Highlight; }
+  body[data-win="tree"] .ghead, body[data-win="threads"] .rhead { border-bottom: 2px solid Highlight; }
   #center::before, .sl-mode, .live, .sdot, .resizer::after { forced-color-adjust: none; }
   body[data-win="diff"] #center::before { background: Highlight; }
   /* the mode block, the live dot, the state dots: system colours */
@@ -1035,6 +1005,83 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
   #vr-tip kbd { border-color: CanvasText; }
 }
 
-#context { flex: none; max-height: 42vh; overflow: auto; padding: var(--sp-3); border-bottom: 1px solid var(--border); }
-#context-toggle[aria-expanded=true], .cb-note summary, .has-note { color: var(--accent); }
+
+.cb-note summary, .has-note { color: var(--accent); }
 .cb-note .md { max-height: 25vh; overflow: auto; }
+
+/* The toolbar keeps secondary controls available without taking space above the code. */
+#top .btn { flex: none; gap: 7px; height: 32px; }
+#top .btn.on, #top:has(#context:popover-open) #context-toggle,
+#top:has(#view-options:popover-open) #view-toggle { color: var(--fg); background: var(--bg-muted); }
+#wt { max-width: 38vw; min-width: 0; font-weight: 500; color: var(--fg); border: none; background-color: transparent; cursor: pointer; text-overflow: ellipsis; }
+#wt option { background: var(--bg); }
+#wt:hover { background-color: var(--bg-subtle); }
+#top .live { width: 6px; height: 6px; }
+.brand { margin-left: 6px; }
+.brand::after { content: '/'; margin-left: 14px; color: var(--border); font-weight: 400; }
+#open-count { border-radius: var(--r-full); font-size: var(--fs-sm); padding: 0 6px; background: var(--bg-muted); color: var(--fg); }
+#open-count:empty { display: none; }
+#top [popover] {
+  position: fixed; inset: calc(var(--h-bar) + 6px + env(safe-area-inset-top, 0px)) 16px auto auto;
+  margin: 0; width: min(390px, 100vw - 32px); max-height: 70dvh; overflow: auto;
+  padding: 20px; color: var(--fg); background: var(--bg-raised);
+  border: 1px solid var(--border-muted); border-radius: 12px; box-shadow: 0 10px 40px rgb(0 0 0 / .12);
+}
+#top #view-options:popover-open { display: grid; gap: 12px; }
+#view-options .lrow { justify-content: space-between; }
+#view-options #base { padding: 6px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+#context .md { margin-top: 12px; }
+
+/* Commit heading, navigation and rationale. */
+.cb-step { font-size: 23px; font-weight: 400; }
+.cb-nav .cb-next { color: var(--accent); }
+.cb-note { margin: 0; }
+.cb-note summary { font-weight: 500; }
+.cb-note summary::after { display: inline-block; content: ''; margin: 0 0 3px 6px; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.cb-note[open] summary::after { transform: rotate(225deg); margin-bottom: 0; }
+.cb-note[open] { flex-basis: 100%; margin-top: 6px; }
+.cb-note .md { color: var(--fg); margin-top: 6px; }
+.cb-state.gs-unread { display: none; }
+@container review (min-width: 720px) {
+  .cb-nav { float: right; margin: 0 -8px 6px 16px; }
+  .cb-nav .grow { display: none; }
+  .cb-subj { display: flow-root; }
+  .cb-meta { clear: both; }
+  .cb-body:not(.cb-note), .cb-list { clear: both; }
+}
+@container review (max-width: 719px) {
+  .cb-nav { margin: -8px -6px 8px; }
+  .cb-subj { font-size: 19px; }
+}
+
+/* Leave the sidebar to commit subjects and paths. Metadata is in the tooltip. */
+.glist .gnode { border-radius: 7px; }
+.glist .gnode .subj { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 19px; overflow-wrap: anywhere; }
+.gstate:empty { display: none; }
+.glist .gnode.base .subj { font-family: var(--mono); font-size: var(--fs-sm); }
+.tree-head .cnt { display: none; }
+#tree.flat { padding: 0 10px; }
+#tree.flat .tfile { padding-inline: 10px; border-radius: 6px; }
+.short-list #tree-filter:placeholder-shown:not(:focus) { border-color: transparent; background: transparent; }
+.short-list #tree-filter:placeholder-shown:not(:focus):hover { border-color: var(--border-muted); }
+.folder:has(> .dhead[hidden]) .fhead { top: var(--stick-top); }
+.fhead .st-modified { display: none; }
+.file { border-color: var(--border-muted); margin-bottom: 24px; }
+.fhead { padding-inline: 16px; }
+.crow { padding-block: 16px; }
+
+@media (max-width: 900px) {
+  :root { --h-bar: 48px; --diffs-font-size: 13px; }
+  #top { padding-inline: 8px; }
+  #top .row { gap: 4px; }
+  #top .btn { padding-inline: 7px; }
+  .cb-subj { font-size: 18px; }
+  #graph-box { max-height: 46vh; }
+}
+@media (max-width: 660px) {
+  #top .row > .grow, #top .brand, #view-toggle span, #context-toggle span { display: none; }
+  #top .thread-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #top .row:has(.conn:not([hidden])) #wt { display: none; }
+  #top .row:has(.conn:not([hidden])) .conn { min-width: 0; }
+  #wt { flex: 1 1 0; width: 0; max-width: none; }
+}

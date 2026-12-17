@@ -7,7 +7,7 @@
 import { get } from './api.js';
 import { renderMarkdown } from './md.js';
 import { $, $$, h, put } from './dom.js';
-import { S, store, readUrl, readPrefs, on, liveView, dropLegacyViewedAt } from './state.js';
+import { S, NARROW, readUrl, readPrefs, on, liveView, dropLegacyViewedAt } from './state.js';
 import { initMenus } from './menu.js';
 import { start, loadDiff, loadThreads, refresh, switchWorktree, applyUrl } from './data.js';
 import { SEND } from './actions.js';
@@ -17,7 +17,7 @@ import { setCompare, setStyle, applyStyle, initViewControls } from './controls.j
 import { foldTree, setViewFilter, setCollapsed, toggleFolder } from './files.js';
 import { renderTree } from './tree.js';
 import { openThread, initPanel } from './panel.js';
-import { setMax, setPane, clickPane, initResizers, initNarrow, initGraphSplit } from './layout.js';
+import { setMax, initPanes, togglePane, initResizers, initNarrow, initGraphSplit } from './layout.js';
 import './commitbar.js';
 import { initKeys } from './keys/index.js';
 import { initTooltips } from './tooltip.js';
@@ -34,25 +34,18 @@ async function allCode() {
   renderTree();
   $('#center').scrollTop = 0;
   if (S.layout.max && S.layout.max !== 'diff') setMax(null);
-  if (matchMedia('(max-width:900px)').matches) $('#center').scrollIntoView();
+  if (matchMedia(NARROW).matches) $('#center').scrollIntoView();
 }
 
 function initContext() {
-  const button = $('#context-toggle'), panel = $('#context');
-  function close() {
-    panel.hidden = true;
-    button.setAttribute('aria-expanded', 'false');
+  const panel = $('#context');
+  on('reset', () => {
+    panel.hidePopover();
     put(panel);
-  }
-  on('reset', close);
-  button.onclick = async () => {
-    if (!panel.hidden || !S.wt) return close();
-    setPane('right', true);
-    $('#right').scrollTop = 0;
-    panel.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
+  });
+  panel.ontoggle = async (e) => {
+    if (e.newState !== 'open' || !S.wt) return;
     put(panel, 'Loading…');
-    if (matchMedia('(max-width:900px)').matches) panel.scrollIntoView();
     try {
       const { text } = await get('/api/context', { wt: S.wt }, { latest: 'context' });
       put(panel, h('b', null, 'Project context'), text.trim()
@@ -73,7 +66,10 @@ function wire() {
     switchWorktree(e.target.value);
   });
   for (const b of $$('#compare button[data-mode]')) {
-    b.addEventListener('click', () => setCompare(b.dataset.mode));
+    b.addEventListener('click', () => {
+      $('#view-options').hidePopover();
+      setCompare(b.dataset.mode);
+    });
   }
   for (const b of $$('#style button')) b.addEventListener('click', () => setStyle(b.dataset.style));
   $('#refresh').addEventListener('click', refresh);
@@ -86,9 +82,12 @@ function wire() {
     $(id).addEventListener('click', () => foldTree(close));
   }
 
-  for (const side of ['left', 'right']) {
-    setPane(side, !store.get('hide-' + side, false));
-    $('#toggle-' + side).addEventListener('click', () => clickPane(side));
+  initPanes();
+  for (const [side, win] of [['left', 'tree'], ['right', 'threads']]) {
+    $('#toggle-' + side).onclick = () => {
+      togglePane(win);
+      if (matchMedia(NARROW).matches && !S.layout.hidden[side]) $('#' + side).scrollIntoView();
+    };
   }
 
   initKeys();

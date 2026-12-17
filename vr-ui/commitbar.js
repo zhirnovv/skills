@@ -4,7 +4,7 @@
 // its message body (folded when long). A range lists its commits' subjects;
 // the uncommitted node says so; the whole-branch views (Worktree, HEAD)
 // name the range. Its nav row moves between commits: ◀ older, the
-// position ('3 / 7'), newer ▶, and Next unread ▸ (their keys are in
+// position ('3 / 7'), newer ▶, and Next unread → (their keys are in
 // their tooltips: data-action, tooltip.js). It
 // re-renders on 'graph' (graph.renderCommits: a load, a pick, a mark);
 // the page title follows the commit subject.
@@ -88,8 +88,8 @@ function commitHead(id) {
   if (!n) return [h('h2', { class: 'cb-subj' }, endLabel(id)), h('div', { class: 'cb-meta muted' }, 'not on this branch now (amended or rebased)')];
   return [h('h2', { class: 'cb-subj' }, n.subject || '(no subject)'),
     h('div', { class: 'cb-meta' }, h('code', { title: n.sha }, shortSha(n.sha)), h('span', null, n.author),
-      h('span', { class: 'muted', title: n.date }, fmtTime(n.date)), stateChip(id)),
-    bodyEl(id, n.body), why(n)];
+      h('span', { class: 'muted', title: n.date }, fmtTime(n.date)), stateChip(id), why(n)),
+    bodyEl(id, n.body)];
 }
 
 function rangeHead(ids) {
@@ -123,12 +123,12 @@ export function renderCommitBar() {
   const next = nextUnreadId();
   const one = inCommits && (S.from === S.to || ids.length <= 1) ? S.to || S.from : null;
   const nav = h('div', { id: 'cb-nav', class: 'cb-nav' },
-    h('button', { class: 'btn sm', type: 'button', disabled: !older || null, onclick: olderCommit, 'data-action': 'commit.older', dataset: { tip: older ? subjectOf(older) || endLabel(older) : 'No older commit' }, 'aria-label': 'Older commit' }, '◀'),
+    h('button', { class: 'btn ghost cb-step', type: 'button', disabled: !older || null, onclick: olderCommit, 'data-action': 'commit.older', dataset: { tip: older ? subjectOf(older) || endLabel(older) : 'No older commit' }, 'aria-label': 'Older commit' }, '‹'),
     h('span', { class: 'cb-pos', title: 'Position in the branch, oldest first' }, pos ? positionText(pos) : order.length ? `all ${order.length}` : ''),
-    h('button', { class: 'btn sm', type: 'button', disabled: !newer || null, onclick: newerCommit, 'data-action': 'commit.newer', dataset: { tip: newer ? subjectOf(newer) || endLabel(newer) : 'No newer commit' }, 'aria-label': 'Newer commit' }, '▶'),
+    h('button', { class: 'btn ghost cb-step', type: 'button', disabled: !newer || null, onclick: newerCommit, 'data-action': 'commit.newer', dataset: { tip: newer ? subjectOf(newer) || endLabel(newer) : 'No newer commit' }, 'aria-label': 'Newer commit' }, '›'),
     h('span', { class: 'cb-mini' }, one ? subjectOf(one) : inCommits ? `${ids.length} commits` : 'Whole branch'),
     h('span', { class: 'grow' }),
-    next ? h('button', { class: 'btn sm primary cb-next', type: 'button', onclick: goNextUnread, 'data-action': 'commit.nextUnread', dataset: { tip: subjectOf(next) || endLabel(next) } }, 'Next unread ▸')
+    next ? h('button', { class: 'btn ghost cb-next', type: 'button', onclick: goNextUnread, 'data-action': 'commit.nextUnread', dataset: { tip: subjectOf(next) || endLabel(next) } }, 'Next unread →')
       : order.length ? h('span', { class: 'cb-done muted small' }, '✓ all read') : null);
   let head;
   if (!inCommits) head = branchHead();

@@ -8,6 +8,7 @@
 // updates.
 
 import { $, h, put, keepFocus, retryBtn, scrollIntoPaneY } from './dom.js';
+import { paneShown, setPane } from './layout.js';
 import { locText, plainText } from './fmt.js';
 import { S, store, emit, on, filterKey } from './state.js';
 import { FILTERS, whyPinsHeld, visibleThreads, inFilter, isUnpinned, pinOf, toRepin, toClear, whyNot, fileOfThread, threadLoc, saidComments } from './model.js';
@@ -113,6 +114,7 @@ function renderFilters() {
     // No counts before the first list: 0 would be a claim.
     const n = S.threads.filter(fn).length;
     const txt = S.threadsLoaded ? String(n) : '';
+    if (k === 'open') $('#open-count').textContent = n ? txt : '';
     if (b.lastChild.textContent !== txt) b.lastChild.textContent = txt;
     // Unpinned shows only while there are some (or it is the filter): the
     // row of filters then fits a narrow panel.
@@ -365,6 +367,7 @@ function rowName(parts) {
 // scroll the diff to its lines. A thread outside the filter shows first in
 // the list, marked 'outside filter'; the filter itself never changes.
 export function openThread(tid, { code = true } = {}) {
+  if (tid && !paneShown('right')) setPane('right', true);
   const was = S.openThread;
   tid = tid || null;
   const oldIdx = visibleThreads(S).findIndex((t) => t.id === S.cursorId);

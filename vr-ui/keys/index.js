@@ -125,6 +125,7 @@ export function initKeys() {
   for (const b of document.querySelectorAll('.skip')) {
     b.addEventListener('click', () => {
       const box = $(b.dataset.skip);
+      setWin(box.id === 'tree' ? 'tree' : box.id === 'right' ? 'threads' : 'diff');
       const to = box && box.querySelector('[tabindex="0"], button:not([tabindex="-1"]), input, a[href]');
       if (to) to.focus();
       else b.blur();
