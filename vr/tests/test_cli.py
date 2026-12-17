@@ -59,6 +59,75 @@ class CliBase(unittest.TestCase):
         return json.loads(out)
 
 
+class ArtifactCommandTest(CliBase):
+    def test_all_templates_round_trip(self):
+        from vr.artifacts import artifacts
+        kinds = self.vrj("artifact")
+        self.assertEqual(set(row["kind"] for row in kinds),
+                         {"map", "source", "trace", "comparison", "contract", "rationale"})
+        sha = git(self.wt, "rev-parse", "HEAD").strip()
+        for row in kinds:
+            kind = row["kind"]
+            with self.subTest(kind=kind):
+                sample, _ = self.vr("artifact", kind)
+                result = self.vrj("artifact", kind, "example-" + kind, "--commit", "HEAD",
+                                  "--wt", self.wt, stdin=sample)
+                doc = artifacts(self.wt, result["name"])
+                self.assertEqual(doc["commit"], sha)
+                self.assertEqual(doc["category"], kind)
+                self.assertEqual(doc["label"], row["label"])
+                self.assertNotIn("deck-kind:", doc["text"])
+                if row["input"] == "JSON":
+                    self.assertEqual(doc["kind"], "html")
+                    self.assertIn(json.loads(sample)["title"], doc["text"])
+                else:
+                    self.assertEqual(doc["text"], sample)
+                self.assertNotIn("url", result)
+        self.assertEqual(len(artifacts(self.wt)), len(kinds))
+        self.assertEqual(git(self.wt, "status", "--porcelain"), "")
+
+    def test_do_not_replace_files_or_follow_links(self):
+        from vr.artifacts import artifacts
+        self.vr("artifact", "contract", "doc.md", "--wt", self.wt, stdin="# First")
+        self.vr("artifact", "comparison", "doc", "--wt", self.wt, stdin="# New", rc=1)
+        self.assertEqual(artifacts(self.wt, "doc.md")["text"], "# First")
+        link = os.path.join(self.wt, "project", "materials", "link.md")
+        os.symlink("../../src/a.go", link)
+        self.vr("artifact", "contract", "link", "--wt", self.wt, stdin="# Other", rc=1)
+        self.assertEqual(git(self.wt, "status", "--porcelain"), "")
+
+    def test_reject_invalid_input_before_initializing(self):
+        for kind, name, data in [
+            ("map", "graph", '{"title":"Test","module":"orders","callers":[],"uses":[],'
+                             '"parts":[{"id":"a"}],"edges":[{"from":"a","to":"b"}]}'),
+            ("source", "code", '{"file":"a.py","code":"x","title":"x","steps":[{"from":1,"to":2}]}'),
+            ("trace", "empty", '{"title":"A","cases":[]}'),
+            ("trace", "bad", "[]"),
+            ("trace", "invalid", "{"),
+            ("contract", "bad.html", "# Heading"),
+            ("contract", "../outside", "# Heading"),
+            ("contract", ".hidden", "# Heading"),
+            ("comparison", "empty", " "),
+        ]:
+            with self.subTest(kind=kind, name=name):
+                self.vr("artifact", kind, name, "--wt", self.wt, stdin=data, rc=1)
+        self.assertFalse(os.path.exists(os.path.join(self.wt, "project", "materials")))
+
+    def test_snapshot_and_script_boundaries(self):
+        from vr.artifacts import artifacts
+        content = self.vrj("artifact", "trace")
+        content["title"] = "A & B"
+        content["cases"][0]["steps"][0]["code"] = "</script><script>unexpected()</script>"
+        with mock.patch.object(cli, "running", return_value={"port": 4999, "repo": cli.repo_of(self.wt)}):
+            result = self.vrj("artifact", "trace", "route #1", "--wt", self.wt, stdin=json.dumps(content))
+        self.assertTrue(result["url"].endswith("#artifact=route%20%231.html"))
+        item = artifacts(self.wt, result["name"])
+        self.assertIsNone(item["commit"])
+        self.assertEqual(item["title"], "A & B")
+        self.assertNotIn("<script>unexpected()", item["text"])
+        self.assertIn(r"\u003c/script>", item["text"])
+
+
 class WriteVerbsTest(CliBase):
     def test_comment_reply_resolve_reopen_cycle(self):
         th = self.vrj("--wt", self.wt, "comment", "--path", "src/a.go", "--lines", "5-6",

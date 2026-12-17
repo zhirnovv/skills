@@ -17,4 +17,5 @@ Lead with the recommendation and the constraint that drives it.
 
 Show meaningful differences, including where the preferred approach
 fails. If the evidence is thin, say what would change the recommendation.
-Save substantial comparisons as a Deck report by default.
+
+Use `vr artifact comparison` for a reusable Deck report.

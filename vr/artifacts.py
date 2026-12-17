@@ -1,4 +1,4 @@
-"""Read-only worktree artifacts. No registry and no raw HTML routes."""
+"""Worktree artifacts. Only the local CLI writes files. HTTP reads JSON."""
 import html
 import os
 import re
@@ -6,11 +6,14 @@ import stat
 from contextlib import ExitStack, contextmanager
 
 from vr import gitx, store
+from vr.context import context
+from vr.templates import KINDS
 
 
 MAX_SIZE = 4 * 1024 * 1024
 PREFIX = "project/materials/"
 COMMIT = re.compile(r"^<!--\s*vr-commit:\s*([a-f0-9]{7,64})\s*-->\s*")
+CATEGORY = re.compile(r"^<!--\s*deck-kind:\s*([a-z-]+)\s*-->\s*")
 TITLE = re.compile(r"<title>([^<]{1,240})</title>", re.I)
 
 
@@ -56,11 +59,17 @@ def _read(fd, name, full):
     ref = COMMIT.match(text)
     if ref:
         text = text[ref.end():]
+    category = CATEGORY.match(text)
+    template = KINDS.get(category[1]) if category else None
+    if template:
+        text = text[category.end():]
     kind = name.rsplit(".", 1)[1].lower()
     match = TITLE.search(text) if kind == "html" else re.search(r"^# +(.+)$", text, re.M)
     title = html.unescape(match[1]) if match else name.rsplit(".", 1)[0].replace("-", " ")
     entry = dict(name=name, kind=kind, title=" ".join(title.split())[:160] or name,
                  modified=int(info.st_mtime * 1000), commit=ref[1] if ref else None)
+    if template:
+        entry.update(category=category[1], label=template.label)
     if full:
         entry["text"] = text
     return entry
@@ -90,3 +99,26 @@ def artifacts(wt, name=None):
     if name:
         raise FileNotFoundError("Artifact unavailable. Use an ignored local .md or .html file up to 4 MiB.")
     return sorted(items, key=lambda a: (-a["modified"], a["name"]))
+
+
+def save(wt, name, document):
+    """Create one ignored, private file. Refuse collisions, including links."""
+    if not _valid(name):
+        raise store.StoreError("Expected a local .md or .html filename")
+    payload = document.encode("utf-8")
+    if b"\0" in payload or len(payload) > MAX_SIZE:
+        raise store.StoreError("Expected text up to 4 MiB")
+    context(wt, init=True)
+    with _directory(wt) as fd:
+        if name not in _ignored(wt, [name]):
+            raise store.StoreError("Artifact destination is tracked or not ignored")
+        try:
+            handle = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=fd)
+        except FileExistsError:
+            raise store.StoreError(f"{name} already exists. Choose a new filename.") from None
+        try:
+            with os.fdopen(handle, "wb") as out:
+                out.write(payload)
+        except OSError:
+            os.unlink(name, dir_fd=fd)
+            raise

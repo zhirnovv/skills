@@ -17,3 +17,5 @@ POST /orders     → create(order=42)
 
 Anchor surprising hops to path:line. Distinguish what you ran from what
 you inferred. Mention another branch only when it changes the answer.
+
+For a Deck walkthrough, use `vr artifact trace`. One case is enough. Add alternatives when the same input changes outcome under different conditions. Include source excerpts where they clarify a step.

@@ -20,6 +20,23 @@ function pick(name) {
   syncReader();
 }
 
+const kind = item => item.label || (item.kind === 'html' ? 'HTML' : 'Markdown');
+
+function showList(host, items, current) {
+  const kinds = [...new Set(items.map(kind))].sort();
+  const previous = host.querySelector('select')?.value;
+  const select = h('select', { class: 'doc-filter', 'aria-label': 'Filter by artifact kind' },
+    h('option', { value: '' }, 'All kinds'), ...kinds.map(label => h('option', { value: label }, label)));
+  if (previous && kinds.includes(previous)) select.value = previous;
+  const results = h('div', {});
+  select.onchange = () => {
+    const shown = select.value ? items.filter(item => kind(item) === select.value) : items;
+    put(results, rows(shown, current));
+  };
+  put(host, kinds.length > 1 && select, results);
+  select.onchange();
+}
+
 function rows(items, current) {
   const result = [];
   const today = new Date().toDateString();
@@ -32,6 +49,8 @@ function rows(items, current) {
         date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })));
       last = day;
     }
+    const glyph = item.category && $('#i-' + item.category) ? item.category :
+      item.kind === 'html' ? 'code' : 'note';
     result.push(h('a', {
       href: ref(item.name), class: 'doc-row', title: item.name,
       'aria-current': current === item.name ? 'page' : null,
@@ -40,7 +59,7 @@ function rows(items, current) {
         e.preventDefault();
         pick(item.name);
       },
-    }, icon(item.kind === 'html' ? 'code' : 'note'), h('span', null, item.title),
+    }, icon(glyph), h('span', null, item.title, h('small', null, kind(item))),
     h('time', { datetime: date.toISOString() }, date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }))));
   }
   return result.length ? result : h('p', { class: 'muted' }, 'Save a Markdown or HTML page in project/materials/ to see it here.');
@@ -66,7 +85,7 @@ function showTabs(panel) {
   }).catch(explain(info));
   list().then(({ items }) => {
     count.textContent = items.length;
-    put(docs, rows(items));
+    showList(docs, items);
   }).catch(explain(docs));
 }
 
@@ -114,7 +133,7 @@ export async function syncReader() {
   const current = () => dialog.open && S.wt === wt && fromUrl() === name;
   list().then(({ items }) => {
     if (!current()) return;
-    put($('#reader-list'), rows(items, name));
+    showList($('#reader-list'), items, name);
     put(menu, ...items.map(item => h('option', { value: item.name }, item.title)));
     menu.value = name;
     $('#reader-list [aria-current]')?.scrollIntoView({ block: 'nearest' });

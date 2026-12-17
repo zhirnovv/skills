@@ -2,8 +2,15 @@
 .doc-tabs { display: flex; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border-muted); }
 #context .doc-tabs button[aria-pressed=true] { color: var(--accent); background: var(--accent-subtle); font-weight: 600; }
 .doc-count, .doc-row time { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
-.doc-day { margin: 24px 10px 7px; font-size: 11px; letter-spacing: .09em; text-transform: uppercase; font-weight: 600; color: var(--fg-muted); }
-.doc-row { display: flex; align-items: center; gap: 10px; color: var(--fg); padding: 12px 10px; text-decoration: none; border-radius: 8px; line-height: 1.5; }
+.doc-filter {
+  float: right; margin: 12px 6px 0; max-width: 55%; height: 28px; padding: 0 3px;
+  border: 0; border-radius: 5px; font-size: 12px; color: var(--fg-muted); background: transparent; cursor: pointer;
+}
+.doc-filter:hover { background: var(--bg-muted); }
+.doc-filter option { background: var(--bg); }
+.doc-row small { display: block; font-size: 11px; color: var(--fg-muted); font-weight: 400; }
+.doc-day { padding: 18px 10px 8px; font-size: 11px; letter-spacing: .09em; text-transform: uppercase; font-weight: 600; color: var(--fg-muted); }
+.doc-row { display: flex; align-items: center; gap: 10px; color: var(--fg); padding: 9px 10px; text-decoration: none; border-radius: 8px; line-height: 1.5; }
 .doc-row .glyph { color: var(--fg-muted); }
 .doc-row span { overflow-wrap: anywhere; }
 .doc-row time { margin-left: auto; }

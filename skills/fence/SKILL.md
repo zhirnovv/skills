@@ -16,3 +16,5 @@ verdict on whether the constraint still applies.
 
 If the record is silent, say so. Current behavior alone cannot establish
 the original intent.
+
+Use `vr artifact rationale` for a longer investigation. Keep the short decision itself in the Git note when appropriate.

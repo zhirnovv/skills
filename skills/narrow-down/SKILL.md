@@ -20,6 +20,4 @@ assumption with its enforcement point or “nothing found”. For non-obvious
 choices explain why it works this way, citing the commit or note. Call
 out sharp edges for someone changing this code.
 
-For an interactive close-up use [artifact.html](artifact.html). Replace the
-title and the example JSON in script#unit. Use exact source, real line
-numbers and null for missing enforcement. Escape literal < as \u003c in JSON.
+For a Deck close-up, use `vr artifact source`. Include the exact source, real line numbers and null for missing enforcement.

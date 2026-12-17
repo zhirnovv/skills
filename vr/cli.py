@@ -646,6 +646,50 @@ def cmd_stop(args):
     return 0
 
 
+def cmd_artifact(args):
+    from .artifacts import MAX_SIZE, PREFIX, save
+    from .templates import KINDS, render
+    if args.commit and not args.name:
+        raise CliError("--commit needs an output name")
+    if not args.kind:
+        rows = [{"kind": key, "label": t.label, "skill": t.skill,
+                 "input": "JSON" if t.block else "Markdown"} for key, t in KINDS.items()]
+        lines = [f"{r['kind']:<13} {r['input']:<9} {r['label']}" for r in rows]
+        emit(args, rows, "\n".join(lines + ["", "vr artifact KIND for an example. Save with vr artifact KIND NAME < input"]))
+        return
+    template = KINDS[args.kind]
+    if not args.name:
+        example = template.example()
+        emit(args, example, json.dumps(example, ensure_ascii=False, indent=2) if template.block else example.rstrip())
+        return
+    wt = resolve_wt(args.wt)
+    name = args.name
+    if not name.lower().endswith(template.extension):
+        if name.lower().endswith((".md", ".html")):
+            raise CliError(f"{args.kind} produces {template.extension} files")
+        name += template.extension
+    sha = None
+    if args.commit:
+        if args.commit.startswith("-"):
+            raise CliError("Expected a commit ref")
+        sha = gitx.commit_sha(wt, args.commit)
+    if sys.stdin.isatty():
+        raise CliError(f"Read an example with vr artifact {args.kind}, then pass content on stdin")
+    raw = sys.stdin.read(MAX_SIZE + 1)
+    if len(raw) > MAX_SIZE:
+        raise CliError("Artifact input exceeds 4 MiB")
+    try:
+        content = json.loads(raw) if template.block else raw
+        save(wt, name, render(args.kind, content, sha))
+    except (ValueError, OSError, RecursionError) as e:
+        raise CliError(f"Cannot save {args.kind}: {e}") from e
+    result = {"wt": wt, "path": PREFIX + name, "name": name, "commit": sha}
+    server = running()
+    if server and server.get("repo") == repo_of(wt):
+        result["url"] = page_url(server["port"], wt, args.base) + "#artifact=" + urllib.parse.quote(name, safe="")
+    emit(args, result, result.get("url", result["path"]))
+
+
 def cmd_context(args):
     from .context import context
     wt = resolve_wt(args.wt)
@@ -745,6 +789,11 @@ def build_parser():
     def body(p, help_="comment text, or - to read stdin"):
         p.add_argument("--body", metavar="TEXT|-", help=help_)
 
+    from .templates import KINDS
+    p = add("artifact", cmd_artifact, "list Deck kinds, print an example, or save a new artifact from stdin")
+    p.add_argument("kind", nargs="?", choices=KINDS)
+    p.add_argument("name", nargs="?", help="new filename in project/materials/ (extension optional)")
+    p.add_argument("--commit", metavar="REF", help="label this snapshot with a resolved Git commit")
     p = add("context", cmd_context, "read project/CONTEXT.md in this worktree")
     p.add_argument("--init", action="store_true", help="prepare local ignores and create the file if missing")
     p = add("open", cmd_open, "start the server if needed and print the page URL")

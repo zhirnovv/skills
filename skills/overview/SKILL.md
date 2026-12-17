@@ -21,6 +21,4 @@ with a line reference. Use ✗ for unused code and ✗? when dynamic use is
 plausible. The optional `scripts/overview-facts PATH` measures text
 matches and churn. Distinguish hits from verified callers.
 
-For an interactive map, use [artifact.html](artifact.html). Replace the
-title and the example JSON in script#map. Keep IDs consistent across edges,
-escape literal < as \u003c in JSON, and label the counting method.
+For a Deck map, use `vr artifact map`. Keep node IDs consistent across edges and label the counting method.

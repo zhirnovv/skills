@@ -14,3 +14,5 @@ surface and lead with the most consequential gap.
 | Assumption | One sender per row | Convention | Duplicate delivery |
 
 Use a short counterexample or test result where it clarifies the guarantee.
+
+Use `vr artifact contract` for a reusable Deck report.

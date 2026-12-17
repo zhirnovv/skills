@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery outcomes</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #fff; --ink: #1f2335; --quiet: #59647a; --line: #e0e4ed;
+  --accent: #5146c7; --tint: #efefff; --surface: #f7f8fc;
+  font: 15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --paper: #22272e; --ink: #dce3ec; --quiet: #a3afbf; --line: #404856;
+    --accent: #b7b3ff; --tint: #34344c; --surface: #1d2229;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); overflow-wrap: anywhere; }
+main { max-width: 872px; margin: auto; padding: clamp(20px, 5vw, 56px) clamp(16px, 5vw, 48px); }
+h1 { margin: 6px 0 12px; font-size: clamp(23px, 3.3vw, 32px); line-height: 1.22; letter-spacing: -.035em; text-wrap: balance; }
+.label { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .11em; color: var(--accent); }
+p { margin: 0; color: var(--quiet); }
+#choices { display: flex; gap: 7px; flex-wrap: wrap; margin: 24px 0 16px; }
+button { cursor: pointer; font: inherit; font-size: 13px; padding: 7px 13px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 8px; }
+button:hover { background: var(--surface); }
+button[aria-pressed=true] { background: var(--tint); color: var(--accent); border-color: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#outcome { padding: 15px 18px; border-radius: 10px; background: var(--surface); display: flex; gap: 12px; align-items: baseline; }
+#outcome::before { content: "→"; color: var(--accent); font-weight: 700; }
+ol { list-style: none; margin: 28px 0; padding: 0; counter-reset: steps; }
+li { position: relative; padding: 0 0 26px 45px; counter-increment: steps; }
+li::before { content: counter(steps); position: absolute; left: 0; top: 0; width: 26px; line-height: 26px; background: var(--surface); color: var(--quiet); font-size: 12px; border-radius: 50%; border: 1px solid var(--line); text-align: center; }
+li::after { content: ""; position: absolute; left: 13px; top: 28px; bottom: 0; border-left: 1px solid var(--line); }
+li:last-child { padding-bottom: 0; }
+li:last-child::after { display: none; }
+li:last-child::before { background: var(--tint); color: var(--accent); border-color: var(--accent); }
+h2 { font-size: 16px; line-height: 1.55; letter-spacing: -.015em; margin: 0; }
+li p { margin-top: 5px; font-size: 14px; }
+details, .ref { font-size: 12px; margin-top: 6px; }
+code, pre { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+summary { width: fit-content; max-width: 100%; cursor: pointer; color: var(--accent); }
+pre { overflow-x: auto; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 0; }
+footer { border-top: 1px solid var(--line); padding-top: 16px; color: var(--quiet); font-size: 13px; }
+@media (max-width: 460px) { li { padding-left: 36px; } button { padding: 6px 10px; } }
+@media (prefers-reduced-motion:no-preference) { button { transition: background-color .14s ease; } }
+</style>
+<main>
+  <div class="label">Execution trace</div>
+  <h1></h1>
+  <p id="intro"></p>
+  <div id="choices" role="group" aria-label="Input"></div>
+  <div id="outcome" role="status"></div>
+  <ol></ol>
+  <footer></footer>
+</main>
+<script type="application/json" id="trace">
+{
+  "title": "Delivery outcomes",
+  "intro": "One order event reaches the partner API.",
+  "cases": [
+    {
+      "label": "429 · busy",
+      "outcome": "Retry after five seconds.",
+      "steps": [
+        {"name": "Send the event", "detail": "The partner returns 429.", "ref": "dispatch.py:11", "code": "status = send(event_id, payload)"},
+        {"name": "Schedule a retry", "detail": "The row keeps its ID and a new due time.", "ref": "retry.py:5"}
+      ]
+    },
+    {
+      "label": "202 · accepted",
+      "outcome": "Store the receipt.",
+      "steps": [
+        {"name": "Send the event", "detail": "The partner accepts the event."},
+        {"name": "Acknowledge", "detail": "Store a receipt and remove the pending row."}
+      ]
+    }
+  ],
+  "evidence": "Example walkthrough inferred from source."
+}
+</script>
+<script>
+const trace = JSON.parse(document.querySelector('#trace').textContent);
+const choices = document.querySelector('#choices');
+document.querySelector('h1').textContent = trace.title || document.title;
+document.querySelector('#intro').textContent = trace.intro || '';
+const footer = document.querySelector('footer');
+footer.textContent = [trace.evidence, trace.commit].filter(Boolean).join(' · ');
+footer.hidden = !footer.textContent;
+function element(tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  return el;
+}
+function select(index) {
+  const current = trace.cases[index];
+  [...choices.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+  document.querySelector('#outcome').textContent = current.outcome;
+  document.querySelector('ol').replaceChildren(...current.steps.map(step => {
+    const row = document.createElement('li');
+    row.append(element('h2', step.name), element('p', step.detail));
+    if (step.code) {
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.append(element('code', step.ref || 'View code'));
+      details.append(summary, element('pre', step.code));
+      row.append(details);
+    } else if (step.ref) {
+      const ref = element('code', step.ref);
+      ref.className = 'ref';
+      row.append(ref);
+    }
+    return row;
+  }));
+}
+trace.cases.forEach((item, i) => {
+  const button = element('button', item.label);
+  button.onclick = () => select(i);
+  choices.append(button);
+});
+select(0);
+</script>
+</html>

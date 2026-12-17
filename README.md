@@ -68,11 +68,36 @@ and reports. **Copy link** reopens the document in this worktree.
 The presentation skills share [one output guide](references/output.md)
 and save substantial work locally by default.
 
+### Starter kinds
+
+| Kind | Skill | Input | Use it for |
+| --- | --- | --- | --- |
+| `map` | overview | JSON | Explore dependencies and callers |
+| `source` | narrow-down | JSON | Match explanations with source lines |
+| `trace` | trace | JSON | Walk a request or compare execution paths |
+| `comparison` | research | Markdown | Weigh options and recommend one |
+| `contract` | contract | Markdown | Separate guarantees from assumptions |
+| `rationale` | fence | Markdown | Revisit a choice in light of current evidence |
+
+Ask the agent for the result in natural language. To try the templates directly,
+run `vr artifact` to list them. For example, run these commands from a worktree.
+
 ```sh
-vr context --init
-# Save a new report as project/materials/retry-options.md
-vr open --artifact retry-options.md
+vr artifact trace > /tmp/example-trace.json
+# Edit the example to describe the actual inputs and steps.
+vr artifact trace delivery < /tmp/example-trace.json
+vr open --artifact delivery.html
 ```
+
+The save command prepares local storage, adds the extension and refuses
+overwrites. With a matching Deck server running it returns a direct link.
+Otherwise it prints the local path. Use `--commit HEAD` only if the content
+describes the committed version. The server never needs the input JSON.
+
+For a custom kind, run `vr context --init` and write a fresh Markdown or
+HTML document directly in `project/materials/`. To reuse a shape across
+projects, put an example in the relevant skill's `artifact.md` or
+`artifact.html` and add a template entry to `vr/templates.py`.
 
 Deck lists ignored Markdown and HTML files directly inside
 `project/materials/`, newest first. Use an H1 or an HTML title. A first

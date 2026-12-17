@@ -323,6 +323,7 @@ browser reaches the server by another name maps it itself.
 
 | Verb | Behaviour (`--json` output) |
 |---|---|
+| `artifact [KIND [NAME]] [--commit REF]` | With no arguments lists the starter kinds. KIND prints the example. Adding NAME renders stdin to a new ignored file in project/materials. Returns a URL if this repo is already served, otherwise the path. JSON includes wt, path, name, commit and optional url. |
 | `context [--init]` | `{text}` from worktree-local `project/CONTEXT.md`, empty if absent. Init prepares local ignores for the file and `project/materials/`, then creates the file and materials directory if missing. |
 | `open [WT] [--port N] [--host H] [--artifact NAME]` | Start `nohup python3 -m vr serve` in the background unless a live server is recorded; wait until the port accepts (exit 1 with the log tail if the child dies). Validates an optional artifact filename before startup. Prints `http://localhost:<port>/?wt=<toplevel>[&base=REF][#artifact=NAME]` (`{url, pid, port, started, wt, log, baseRef, baseFound}`); when the base is not found it warns on stderr that the diff starts at the root commit and to pick one with `--base`. A running server's port wins over `--port`. |
 | `serve [--port N] [--host 0.0.0.0]` | Foreground: lazily imports `vr.server`, works out the repo (`$VR_REPO`, else the main worktree of `--wt` or cwd's worktree), writes the pidfile with its own pid, calls `server.serve(host=, port=, repo=)`, removes the pidfile on exit (SIGTERM -> SystemExit). Refuses if another live server is recorded. |
@@ -389,8 +390,8 @@ VR locally excludes `/project/reviews/` when creating the threads directory unle
 
 | Route | Payload / response |
 |---|---|
-| `GET /api/artifacts?wt=` | `{items}` sorted by descending mtime. Items have name, kind, title, modified (epoch milliseconds) and optional commit. Only ignored local top-level .md and .html files in project/materials up to 4 MiB. |
-| `GET /api/artifacts?wt=&name=` | Item plus `text` in JSON. Excludes the optional leading `<!-- vr-commit: SHA -->`. Invalid names return 400, unavailable files 404. |
+| `GET /api/artifacts?wt=` | `{items}` sorted by descending mtime. Items have name, kind (md or html), title, modified (epoch milliseconds) and optional commit. A recognized opening `<!-- deck-kind: KIND -->` after the optional commit supplies category and label. Only ignored local top-level .md and .html files in project/materials up to 4 MiB. |
+| `GET /api/artifacts?wt=&name=` | Item plus `text` in JSON. Excludes optional leading commit and kind comments. Invalid names return 400, unavailable files 404. |
 | `GET /api/context?wt=` | `{wt, text}` reads the selected worktree's context file without initialization. |
 | `GET /api/worktrees` | `{repo, home, baseRef, worktrees: [{path, name, branch, head, detached, key, exists}]}`; `home` is the worktree `vr open` started the server for, or null (unset, gone) |
 | `GET /api/refs?wt=` | `{wt, default, baseRef, refs}`: `default` the base without `baseRef`, `refs` = `gitx.branch_refs` (the page's base suggestions) |

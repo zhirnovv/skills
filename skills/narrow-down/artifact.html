@@ -170,8 +170,7 @@ ul.list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
     "HTTPError is an OSError, so 4xx responses are retried too."
   ],
   "open": ["Should a failed send update the stored row?"],
-  "ran": {"cmd": "python3 -B -c 'from notify.send import _validate; print(repr(_validate(\"<b>x</b>  \")))'", "output": "'<b>x</b>'", "verdict": "proven", "step": 4, "claim": "_validate does not escape HTML"},
-  "next": "v:blast-radius before changing the retry; v:fence on the write-before-send order"
+  "ran": {"cmd": "python3 -B -c 'from notify.send import _validate; print(repr(_validate(\"<b>x</b>  \")))'", "output": "'<b>x</b>'", "verdict": "proven", "claim": "_validate does not escape HTML"}
 }
 </script>
 
@@ -228,7 +227,7 @@ ul.list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
   const edges = (U.edges || []).length ? `<ul class="list">${U.edges.map((e) => `<li class="edge">${rich(e)}</li>`).join("")}</ul>` : "";
   const open = (U.open || []).length ? `<ul class="list">${U.open.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>` : "";
   const r = U.ran;
-  const ran = r ? `<div class="ran" style="display:grid;gap:6px">${r.claim ? `<span>${esc(r.claim)} <span class="tag ${r.verdict === "proven" ? "proven" : "unproven"}">${esc(r.verdict)}${r.step ? ` · step ${r.step}` : ""}</span></span>` : ""}<span class="cmd">$ ${esc(r.cmd)}</span>${r.output ? `<pre>${esc(r.output)}</pre>` : ""}</div>` : "";
+  const ran = r ? `<div class="ran" style="display:grid;gap:6px">${r.claim ? `<span>${esc(r.claim)} <span class="tag ${r.verdict === "proven" ? "proven" : "unproven"}">${esc(r.verdict)}${r.step ? ` · step ${esc(r.step)}` : ""}</span></span>` : ""}<span class="cmd">$ ${esc(r.cmd)}</span>${r.output ? `<pre>${esc(r.output)}</pre>` : ""}</div>` : "";
   $("notes").innerHTML = card("How it works", steps && `<ol class="steps">${steps}</ol>`) + card("Why it's like this", why && `<div class="why">${why}</div>`) +
     card("Assumptions", assume) + card("Sharp edges", edges) + card("Open questions", open) + card("What I ran", ran) +
     (U.next ? `<p class="next"><span class="k">Next</span> ${esc(U.next)}</p>` : "");
