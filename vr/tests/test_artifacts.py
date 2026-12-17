@@ -60,6 +60,37 @@ class ArtifactTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises((FileNotFoundError, store.StoreError)):
                 artifacts(self.wt, name)
 
+    def test_reading_order_is_optional_local_metadata(self):
+        context(self.wt, init=True)
+        for i, name in enumerate(["start.md", "two parts.html", "older.md", "new.md"]):
+            path = self.folder / name
+            path.write_text("Body")
+            os.utime(path, (i+1, i+1))
+
+        def names():
+            return [item["name"] for item in artifacts(self.wt)]
+
+        original = names()
+        revision = artifacts(self.wt, "start.md")["revision"]
+        order = self.folder / ".order"
+        order.write_text("start.md\r\n\n../src\ntwo parts.html\nstart.md\nmissing.md\n")
+        self.assertEqual(names(), ["start.md", "two parts.html", "new.md", "older.md"])
+        self.assertEqual(artifacts(self.wt)[0]["revision"], revision)
+        with self.assertRaises(store.StoreError):
+            artifacts(self.wt, ".order")
+        order.rename(self.folder / "order.txt")
+        order.symlink_to("order.txt")
+        self.assertEqual(names(), original)
+        order.unlink()
+        os.link(self.folder / "order.txt", order)
+        self.assertEqual(names(), original)
+        order.unlink()
+        order.write_text("start.md")
+        (self.folder / "start.md").write_text("Updated")
+        self.assertNotEqual(artifacts(self.wt)[0]["revision"], revision)
+        (self.folder / "start.md").unlink()
+        self.assertEqual(names(), original[:-1])
+
     def test_reject_symlink_root(self):
         context(self.wt, init=True)
         self.folder.rmdir()

@@ -118,14 +118,25 @@
     <button class="btn ghost" id="back-diff" autofocus><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg>Back to diff</button>
     <span id="reader-title"></span>
     <code id="reader-commit"></code>
+    <button class="btn ghost" id="doc-done" title="Mark done">Done</button>
     <button class="btn" id="copy-artifact" aria-label="Copy link"><svg class="glyph" aria-hidden="true"><use href="#i-link"/></svg><span>Copy link</span></button>
   </header>
   <nav aria-label="Artifacts">
     <div class="reader-label"><svg class="glyph" aria-hidden="true"><use href="#i-deck"/></svg>Artifacts</div>
     <div id="reader-list"></div>
   </nav>
-  <select id="reader-pick" aria-label="Choose artifact"></select>
+  <div id="reader-mobile">
+    <select id="reader-pick" aria-label="Choose artifact"></select>
+    <button class="btn ghost" id="doc-browse" aria-label="Browse artifacts"><svg class="glyph" aria-hidden="true"><use href="#i-find"/></svg></button>
+  </div>
   <section id="reader-body" aria-label="Artifact content" tabindex="0"></section>
+  <div id="reader-steps">
+    <button id="doc-prev" title="Previous artifact"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg><span></span></button>
+    <div><span id="doc-position"></span>
+      <button id="doc-focus" title="Toggle focus mode" aria-label="Focus mode" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#i-pane"/></svg></button>
+    </div>
+    <button id="doc-next" title="Next artifact"><span></span><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+  </div>
 </dialog>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>

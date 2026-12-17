@@ -68,6 +68,39 @@ and reports. **Copy link** reopens the document in this worktree.
 The presentation skills share [one output guide](references/output.md)
 and save substantial work locally by default.
 
+### Inbox and reading order
+
+Keep each fragment useful on its own. **Done** moves the current version
+out of Inbox and advances to the next item. **All** retains every file,
+including finished ones. **Reopen** puts an item back in Inbox. Marks
+stay in this browser for this worktree. The reader checks for changes
+every ten seconds while visible. An updated file returns to Inbox.
+
+To arrange a walkthrough, edit `project/materials/.order` as plain text.
+List one filename per line in the order you want.
+
+```text
+architecture.html
+checkout-budget.md
+delivery-map.html
+```
+
+Reordering leaves links and Inbox marks intact. The first occurrence
+wins. Missing names are harmless. Files outside the list follow in
+newest-first order. Removing a line only changes the reading order.
+Removing the actual local file discards the fragment.
+
+| Key | In the reader |
+| --- | --- |
+| J / K | Next / previous item in the filtered list |
+| E | Done or reopen |
+| / | Find an artifact by title, filename or kind |
+| F | Toggle focus mode |
+| ↑ / ↓ | Select a diagram element or module neighbor |
+| Enter | Explore the selection or reveal available source |
+| ← / → | Move between levels or through module map history |
+| Esc | Step back or exit the reader |
+
 ### Starter kinds
 
 | Kind | Skill | Input | Use it for |
@@ -123,7 +156,7 @@ projects, put an example in the relevant skill's `artifact.md` or
 `artifact.html` and add a template entry to `vr/templates.py`.
 
 Deck lists ignored Markdown and HTML files directly inside
-`project/materials/`, newest first. An H1 or HTML title overrides the filename. A first
+`project/materials/` in reading order. An H1 or HTML title overrides the filename. A first
 line like `<!-- vr-commit: c0e2566 -->` optionally labels a snapshot.
 No database or registration is needed. Reopen the menu to pick up edits.
 Use self-contained HTML with inline CSS and scripts. Interactive pages

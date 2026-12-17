@@ -17,6 +17,14 @@ or a visualization worth revisiting, save a local Deck page by default.
 Respect explicit destinations and read-only requests. Keep the checkout
 otherwise unchanged. Publish externally only on explicit request.
 
+Give each artifact one question it can answer on its own. When a topic
+needs several pieces, aim for a screen each. Put them in reading order
+by editing `project/materials/.order`, one exact filename per line.
+Preserve unrelated entries. Skip the file for standalone findings.
+
+Keep filenames stable when updating a fragment. Edit just that file.
+New and edited items return to the reader's Inbox automatically.
+
 For written findings, pipe freeform Markdown to `vr artifact md NAME`.
 Use whatever structure makes the point clear. An H1 supplies the title.
 Comparison, contract and rationale remain optional labels for Markdown.

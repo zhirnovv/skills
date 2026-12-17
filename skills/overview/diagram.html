@@ -271,6 +271,31 @@ function layout() {
     line.setAttribute('d', 'M'+x+' '+y+(compact ? ' V'+(v-sign*3) : ' C'+curve.join(' ')));
   }
 }
+document.addEventListener('keydown', e => {
+  if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
+  const buttons = [...document.querySelectorAll('.node,.link')];
+  const selected = buttons.find(btn => btn.getAttribute('aria-pressed') === 'true');
+  const explore = $('.explore');
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    const next = buttons[(buttons.indexOf(selected)+step+buttons.length)%buttons.length];
+    next.click();
+    next.focus();
+  } else if (e.key === 'Escape' && $('details[open]')) {
+    $('details').open = false;
+    selected.focus();
+  } else if ((e.key === 'ArrowLeft' || e.key === 'Escape') && trail.length > 1) {
+    show(trail.slice(0,-1));
+  } else if (e.key === 'ArrowRight' && explore) explore.click();
+  else if (e.key === 'Enter' && (e.target === document || e.target === selected || e.target === document.body)) {
+    if (explore) explore.click();
+    else if ($('summary')) {
+      $('summary').click();
+      $('details').scrollIntoView({block:'nearest'});
+    } else return;
+  } else return;
+  e.preventDefault();
+});
 show([root]);
 new ResizeObserver(layout).observe($('#nodes'));
 </script>

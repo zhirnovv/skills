@@ -332,15 +332,36 @@ $('hub').onclick = () => {
     source.scrollIntoView({block:'nearest'});
   }
 };
-document.addEventListener('keydown',e => {
-  if (e.key !== 'Escape' || e.defaultPrevented) return;
-  if (!$('files').hidden) {
-    if (e.target === $('search') && $('search').value) return;
-    setView(false);
-    $('hub').focus();
-  } else if (current().id !== first.id) visit(first.id);
+document.addEventListener('keydown', e => {
+  if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
+  if (e.key === 'Escape') {
+    if (!$('files').hidden) {
+      if (e.target === $('search') && $('search').value) return;
+      setView(false);
+      $('hub').focus();
+    } else if ($('detail').querySelector('details[open]')) {
+      $('detail').querySelector('details').open = false;
+      $('hub').focus();
+    } else if (index) $('back').click();
+    else return;
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    const selector = $('files').hidden ? '#board .node, #board .more' : '#results .row:not(.head)';
+    const choices = [...document.querySelectorAll(selector)];
+    if (!choices.length) return;
+    const i = choices.indexOf(document.activeElement);
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    choices[i < 0 ? (step > 0 ? 0 : choices.length-1) : (i+step+choices.length)%choices.length].focus();
+  } else if (e.target === $('search')) {
+    if (e.key !== 'Enter') return;
+    $('results').querySelector('.row:not(.head)')?.click();
+  } else if (e.key === 'ArrowLeft') $('back').click();
+  else if (e.key === 'ArrowRight') $('forward').click();
+  else if (e.key === 'Enter' && e.target === document) {
+    const active = document.activeElement;
+    (active.matches('button') ? active : $('hub')).click();
+  } else return;
+  e.preventDefault();
 });
-
 function side(key,title,items,expanded=false) {
   const container = $(key);
   container.replaceChildren();

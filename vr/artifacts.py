@@ -43,7 +43,7 @@ def _ignored(wt, names):
     return {p[len(PREFIX):] for p in found.split("\0") if p.startswith(PREFIX)}
 
 
-def _read(fd, name, full):
+def _contents(fd, name, full):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     with ExitStack() as stack:
         handle = os.open(name, flags, dir_fd=fd)
@@ -55,7 +55,14 @@ def _read(fd, name, full):
             raw = f.read(MAX_SIZE + 1 if full else 4096)
     if len(raw) > MAX_SIZE or b"\0" in raw:
         return None
-    text = raw.decode("utf-8-sig", "replace")
+    return raw.decode("utf-8-sig", "replace"), info
+
+
+def _read(fd, name, full):
+    result = _contents(fd, name, full)
+    if not result:
+        return None
+    text, info = result
     ref = COMMIT.match(text)
     if ref:
         text = text[ref.end():]
@@ -67,7 +74,7 @@ def _read(fd, name, full):
     match = TITLE.search(text) if kind == "html" else re.search(r"^# +(.+)$", text, re.M)
     title = html.unescape(match[1]) if match else name.rsplit(".", 1)[0].replace("-", " ")
     entry = dict(name=name, kind=kind, title=" ".join(title.split())[:160] or name,
-                 modified=int(info.st_mtime * 1000), commit=ref[1] if ref else None)
+                 revision=str(info.st_mtime_ns), modified=int(info.st_mtime * 1000), commit=ref[1] if ref else None)
     if template:
         entry.update(category=category[1], label=template.label)
     if full:
@@ -76,15 +83,23 @@ def _read(fd, name, full):
 
 
 def artifacts(wt, name=None):
-    """List metadata newest first, or return one named document with its body."""
+    """Read a document, or list the reading sequence followed by recent additions."""
     if name is not None and not _valid(name):
         raise store.StoreError("Expected a local .md or .html filename")
     items = []
+    order = {}
     try:
         with _directory(wt) as fd:
-            names = [name] if name else [n for n in os.listdir(fd) if _valid(n)]
+            names = [name] if name else [n for n in os.listdir(fd) if _valid(n) or n == ".order"]
             for n in _ignored(wt, names):
                 try:
+                    if n == ".order":
+                        # Use these names only for sorting already-discovered files.
+                        result = _contents(fd, n, True)
+                        if result:
+                            for line in result[0].splitlines():
+                                order.setdefault(line, len(order))
+                        continue
                     entry = _read(fd, n, name is not None)
                 except OSError:
                     continue  # removed, unreadable, or a symlink
@@ -98,7 +113,7 @@ def artifacts(wt, name=None):
         raise store.StoreError("Cannot read local project/materials/") from e
     if name:
         raise FileNotFoundError("Artifact unavailable. Use an ignored local .md or .html file up to 4 MiB.")
-    return sorted(items, key=lambda a: (-a["modified"], a["name"]))
+    return sorted(items, key=lambda a: (order.get(a["name"], len(order)), -a["modified"], a["name"]))
 
 
 def save(wt, name, document):

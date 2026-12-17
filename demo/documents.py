@@ -206,6 +206,34 @@ The team chose a separate quarantine table. Its note says “Keep its original I
     }
     save("failure-paths.html", trace, "trace")
     seed_architecture(wt, sha)
+    save("checkout-budget.md", """# Why reporting moved out of checkout
+
+Checkout had a **50 ms** budget. Waiting for reporting pushed replay latency to **86 ms p95**.
+
+Support could live with a delay if an order event survived a crash. Checkout now writes the order and its event together. The worker can send it later.
+
+See the Git note on *Stop calling reporting from inside checkout* and `relay/checkout.py:4–8`.
+""")
+    save("retry-budget.md", """# Why a 429 can still end up in quarantine
+
+A rate limit usually clears, so Relay retries a 429. But the eighth failed attempt exhausts the budget before the worker checks the HTTP status.
+
+The event keeps its ID in quarantine. Support can replay it once the partner recovers.
+
+See `relay/recovery/policy.py:5–10`.
+""")
+    save(".order", """architecture.html
+checkout-budget.md
+delivery-map.html
+dispatch.html
+failure-paths.html
+retry-budget.md
+retry-options.md
+replay-flow.html
+replay-rationale.md
+delivery-contract.md
+pilot-gates.md
+""")
 
 
 def seed_architecture(wt, sha):

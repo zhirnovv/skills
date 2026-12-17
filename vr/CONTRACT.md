@@ -390,7 +390,7 @@ VR locally excludes `/project/reviews/` when creating the threads directory unle
 
 | Route | Payload / response |
 |---|---|
-| `GET /api/artifacts?wt=` | `{items}` sorted by descending mtime. Items have name, kind (md or html), title, modified (epoch milliseconds) and optional commit. A recognized opening `<!-- deck-kind: KIND -->` after the optional commit supplies category and label. Only ignored local top-level .md and .html files in project/materials up to 4 MiB. |
+| `GET /api/artifacts?wt=` | `{items}` in reading order. An ignored regular project/materials/.order file lists filenames, one per line, first occurrence wins. Unlisted items follow by descending mtime. Items have name, kind (md or html), title, modified (epoch milliseconds), revision (mtime in nanoseconds as a string) and optional commit. A recognized opening `<!-- deck-kind: KIND -->` after the optional commit supplies category and label. Only ignored local top-level .md and .html files in project/materials up to 4 MiB. |
 | `GET /api/artifacts?wt=&name=` | Item plus `text` in JSON. Excludes optional leading commit and kind comments. Invalid names return 400, unavailable files 404. |
 | `GET /api/context?wt=` | `{wt, text}` reads the selected worktree's context file without initialization. |
 | `GET /api/worktrees` | `{repo, home, baseRef, worktrees: [{path, name, branch, head, detached, key, exists}]}`; `home` is the worktree `vr open` started the server for, or null (unset, gone) |
@@ -588,7 +588,10 @@ bus (`on`/`emit`).
 - `artifacts.js` and `artifacts.css` provide the context popover and
   Deck reader. The URL fragment `#artifact=NAME` opens a modal over the
   current review. Switching documents replaces that history entry.
-  HTML uses sandboxed srcdoc with only allow-scripts. Markdown uses
+  Inbox marks are local to the browser and worktree, keyed by filename
+  and revision. The reader refreshes the list without replacing open content.
+  HTML uses sandboxed srcdoc with only allow-scripts. A private message
+  channel forwards reader shortcuts and diagram navigation keys. Markdown uses
   `renderMarkdown(text, {tables: true})` to add simple pipe tables.
 - `app.js`: entry point. `wire()` (DOM listeners), `main()` (drops the
   legacy `vr:viewed-at:*` keys: `state.dropLegacyViewedAt`), `window.vr`.
