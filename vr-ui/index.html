@@ -22,6 +22,8 @@
     <button id="refresh" class="btn ghost icon" data-action="refresh" aria-label="Refresh"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a5.5 5.5 0 1 0 5.27 7.07.75.75 0 1 1 1.44.43A7 7 0 1 1 12.95 3.4V2a.75.75 0 0 1 1.5 0v3.25a.75.75 0 0 1-.75.75h-3.25a.75.75 0 0 1 0-1.5h1.58A5.48 5.48 0 0 0 8 2.5Z"/></svg></button>
     <span id="live" class="live" title="Live updates"></span>
     <span id="conn" class="conn" role="status" hidden>vr server not reachable · retrying</span>
+    <button id="all-code" class="btn sm ghost" title="Expand the whole branch, including uncommitted changes">All code</button>
+    <button id="context-toggle" class="btn sm ghost" aria-expanded="false" aria-controls="context">Context</button>
     <span class="grow"></span>
     <div class="seg" role="group" aria-label="Panes">
       <button id="toggle-left" class="icon" data-action="pane.files"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 2h10.5c.97 0 1.75.78 1.75 1.75v8.5c0 .97-.78 1.75-1.75 1.75H2.75C1.78 14 1 13.22 1 12.25v-8.5C1 2.78 1.78 2 2.75 2ZM2.5 3.75v8.5c0 .14.11.25.25.25H5.5v-9H2.75a.25.25 0 0 0-.25.25Zm4.5 8.75h6.25c.14 0 .25-.11.25-.25v-8.5a.25.25 0 0 0-.25-.25H7Z"/></svg><span class="sr-only">Files</span></button>
@@ -71,6 +73,7 @@
     <div id="files"></div>
   </section>
   <aside id="right" aria-label="Threads">
+    <section id="context" aria-label="Project context" hidden></section>
     <div class="rhead">
       <div class="phead"><b>Threads</b></div>
       <div id="filters" class="seg filters" role="group" aria-label="Thread filter"></div>

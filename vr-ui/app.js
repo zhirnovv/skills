@@ -4,7 +4,9 @@
 // (state.js); the server is the source of truth and pushes changes over
 // /api/events. This module only wires the page up.
 
-import { $, $$ } from './dom.js';
+import { get } from './api.js';
+import { renderMarkdown } from './md.js';
+import { $, $$, h, put } from './dom.js';
 import { S, store, readUrl, readPrefs, on, liveView, dropLegacyViewedAt } from './state.js';
 import { initMenus } from './menu.js';
 import { start, loadDiff, loadThreads, refresh, switchWorktree, applyUrl } from './data.js';
@@ -12,15 +14,59 @@ import { SEND } from './actions.js';
 import { toast } from './toast.js';
 import { initUnsent } from './unsent.js';
 import { setCompare, setStyle, applyStyle, initViewControls } from './controls.js';
-import { foldTree } from './files.js';
+import { foldTree, setViewFilter, setCollapsed, toggleFolder } from './files.js';
 import { renderTree } from './tree.js';
 import { openThread, initPanel } from './panel.js';
-import { setPane, clickPane, initResizers, initNarrow, initGraphSplit } from './layout.js';
+import { setMax, setPane, clickPane, initResizers, initNarrow, initGraphSplit } from './layout.js';
 import './commitbar.js';
 import { initKeys } from './keys/index.js';
 import { initTooltips } from './tooltip.js';
 
+async function allCode() {
+  const wt = S.wt;
+  if (!wt) return;
+  if (S.mode !== 'worktree') await setCompare('worktree');
+  if (S.wt !== wt || S.mode !== 'worktree' || !S.diff) return;
+  setViewFilter('all');
+  $('#tree-filter').value = '';
+  for (const d of S.folders.values()) if (d.collapsed || d.treeShut) toggleFolder(d, false, { render: false });
+  for (const f of S.files) if (f.collapsed && !f.empty) setCollapsed(f, false, { render: false });
+  renderTree();
+  $('#center').scrollTop = 0;
+  if (S.layout.max && S.layout.max !== 'diff') setMax(null);
+  if (matchMedia('(max-width:900px)').matches) $('#center').scrollIntoView();
+}
+
+function initContext() {
+  const button = $('#context-toggle'), panel = $('#context');
+  function close() {
+    panel.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    put(panel);
+  }
+  on('reset', close);
+  button.onclick = async () => {
+    if (!panel.hidden || !S.wt) return close();
+    setPane('right', true);
+    $('#right').scrollTop = 0;
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    put(panel, 'Loading…');
+    if (matchMedia('(max-width:900px)').matches) panel.scrollIntoView();
+    try {
+      const { text } = await get('/api/context', { wt: S.wt }, { latest: 'context' });
+      put(panel, h('b', null, 'Project context'), text.trim()
+        ? h('div', { class: 'md' }, renderMarkdown(text))
+        : h('p', { class: 'muted' }, 'No local context in project/CONTEXT.md yet.'));
+    } catch (e) {
+      if (!e.quiet) put(panel, e.message);
+    }
+  };
+}
+
 function wire() {
+  initContext();
+  $('#all-code').onclick = allCode;
   $('#wt').addEventListener('change', (e) => {
     // Give the keys back (Space w focused it).
     e.target.blur();

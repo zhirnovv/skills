@@ -415,7 +415,7 @@ export function enterWin(w, { follow = true } = {}) {
   applyLayout();
   if (w === 'tree') {
     if (follow && K.c) followTree(K.c);
-    paintTree(true);
+    paintTree(follow); // Pointer entry must keep the clicked row under the pointer.
   }
   if (w === 'threads') {
     const list = visibleThreads(S);

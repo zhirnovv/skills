@@ -16,6 +16,7 @@
 
 import { $, h, put } from './dom.js';
 import { shortSha, fmtTime } from './fmt.js';
+import { renderMarkdown } from './md.js';
 import { S, on } from './state.js';
 import { positionText, position } from './commitnav.js';
 import { graphNode, reviewOrder, selectedIds, readState, stepTarget, nextUnreadId, olderCommit, newerCommit, goNextUnread, endLabel } from './graph.js';
@@ -67,6 +68,17 @@ function bodyEl(id, body) {
   return d;
 }
 
+const openNotes = new Set();
+
+function why(n) {
+  if (!n.note) return null;
+  const el = h('details', { class: 'cb-body cb-note', open: openNotes.has(n.sha) },
+    h('summary', { title: 'Git note · refs/notes/vr' }, 'Why?'),
+    h('div', { class: 'md' }, renderMarkdown(n.note)));
+  el.addEventListener('toggle', () => el.open ? openNotes.add(n.sha) : openNotes.delete(n.sha));
+  return el;
+}
+
 function commitHead(id) {
   if (id === W) {
     return [h('h2', { class: 'cb-subj' }, 'Uncommitted changes'),
@@ -77,7 +89,7 @@ function commitHead(id) {
   return [h('h2', { class: 'cb-subj' }, n.subject || '(no subject)'),
     h('div', { class: 'cb-meta' }, h('code', { title: n.sha }, shortSha(n.sha)), h('span', null, n.author),
       h('span', { class: 'muted', title: n.date }, fmtTime(n.date)), stateChip(id)),
-    bodyEl(id, n.body)];
+    bodyEl(id, n.body), why(n)];
 }
 
 function rangeHead(ids) {

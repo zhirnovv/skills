@@ -1034,3 +1034,7 @@ body:not([data-win="tree"]) #tree .kcur { box-shadow: none; background: var(--bg
   #vr-tip { border: 1px solid CanvasText; }
   #vr-tip kbd { border-color: CanvasText; }
 }
+
+#context { flex: none; max-height: 42vh; overflow: auto; padding: var(--sp-3); border-bottom: 1px solid var(--border); }
+#context-toggle[aria-expanded=true], .cb-note summary, .has-note { color: var(--accent); }
+.cb-note .md { max-height: 25vh; overflow: auto; }

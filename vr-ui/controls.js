@@ -69,7 +69,7 @@ export function setCompare(mode) {
   S.from = S.to = null;
   // Before the worktree list loaded nothing else can (as Refresh does).
   if (!S.worktrees.length) return start();
-  loadDiff({ push: true });
+  return loadDiff({ push: true });
 }
 
 // The unified / split setting (stored). Files follow it through applyStyle.

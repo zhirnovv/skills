@@ -57,7 +57,7 @@ function graphModel() {
   else if (log.base) rows.push({ id: 'base', parents: [] });
   const byId = new Map(rows.map((r) => [r.id, r]));
   // What a rebuild depends on: the rows, their parents and labels.
-  const sig = JSON.stringify([log.baseFound, log.hidden, log.base, rows.map((r) => [r.id, r.parents, r.node ? r.node.refs : null])]);
+  const sig = JSON.stringify([log.baseFound, log.hidden, log.base, rows.map((r) => [r.id, r.parents, r.node ? [r.node.refs, !!r.node.note] : null])]);
   model = { log, rows, byId, lay: layout(rows), sig, order: commitOrder(rows) };
   return model;
 }
@@ -187,7 +187,7 @@ function rowEl(m, lr, g, sel) {
   },
   ...kids(`gdot gs-${st.state}${on ? ' sel' : ''}`),
   h('code', null, n ? shortSha(n.sha) : ''),
-  h('span', { class: 'subj' }, n ? n.subject : 'Uncommitted changes'),
+  h('span', { class: 'subj' }, n && n.note ? h('span', { class: 'has-note', title: 'Has a Git note' }, '◇ ') : null, n ? n.subject : 'Uncommitted changes'),
   n ? refChips(n.refs) : h('span', { class: 'grefs' }),
   h('span', { class: `gstate gs-${st.state}` }, STATE_TEXT[st.state](st)),
   h('span', { class: 'gdate muted small' }, n ? (n.date || '').slice(0, 10) : ''));
