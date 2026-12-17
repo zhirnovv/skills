@@ -11,7 +11,7 @@
 // Moving between commits (the commit bar, J / K, ]u) walks the review
 // order of commitnav.js: oldest first, the uncommitted changes last.
 
-import { $, h, put, keepFocus, retryBtn } from './dom.js';
+import { $, h, icon, put, keepFocus, retryBtn } from './dom.js';
 import { shortSha } from './fmt.js';
 import { S, emit } from './state.js';
 import { toast } from './toast.js';
@@ -93,7 +93,7 @@ const isCommit = (m, id) => !!(m.byId.get(id) || {}).node;
 // --- rendering ------------------------------------------------------------------
 
 const STATE_TEXT = {
-  read: () => '✓',
+  read: () => '',
   partly: (st) => `${st.k}/${st.n}`,
   unread: () => '',
   changed: () => 'changed',
@@ -172,12 +172,14 @@ function rowEl(m, lr, g, sel) {
     class: 'gnode' + (id === W ? ' wt' : '') + (on ? ' on' : ''),
     // The selection (the commits the diff shows), for screen readers too.
     'aria-current': on ? 'true' : null,
+    'aria-description': stateSentence(st),
     dataset: { sha: id, tip: rowTitle(m, id, st) },
     'data-action': 'graph.pick graph.range graph.read',
     onclick: (e) => pickCommit(id, e.shiftKey),
   },
   ...kids(`gdot gs-${st.state}${on ? ' sel' : ''}`),
-  h('span', { class: 'subj' }, n && n.note ? h('span', { class: 'has-note', title: 'Has a Git note' }, '◇ ') : null, n ? n.subject : 'Uncommitted changes'),
+  h('span', { class: 'subj' }, n ? n.subject : 'Uncommitted changes'),
+  n && n.note ? h('span', { class: 'has-note', title: 'Has a Git note' }, icon('note'), h('span', { class: 'sr-only' }, 'Has a Git note')) : null,
   h('span', { class: `gstate gs-${st.state}` }, STATE_TEXT[st.state](st)));
 }
 
@@ -241,6 +243,7 @@ function updateRows(m, box, sel) {
     b.classList.toggle('on', on);
     if (on) b.setAttribute('aria-current', 'true');
     else b.removeAttribute('aria-current');
+    b.setAttribute('aria-description', stateSentence(st));
     setTip(b, rowTitle(m, id, st));
     b.querySelector('.gdot').className = `gdot gs-${st.state}${on ? ' sel' : ''}`;
     const s = b.querySelector('.gstate');
@@ -256,11 +259,14 @@ function renderSummary() {
   const m = graphModel();
   if (!m || !m.order.length) {
     el.textContent = '';
+    el.style.removeProperty('--read');
     return;
   }
   const n = m.order.filter((id) => !nodeDone(rowState(m, id))).length;
   const all = m.order.length;
-  el.textContent = n ? `${n} of ${all} to read` : `all ${all} read`;
+  el.textContent = n ? `${n} unread` : 'All read';
+  el.title = `${all - n} of ${all} read`;
+  el.style.setProperty('--read', (100 * (all - n) / all) + '%');
   el.classList.toggle('done', !n);
 }
 
@@ -274,8 +280,10 @@ function showSelected() {
   const b = rows[0], r = b.getBoundingClientRect(), v = box.getBoundingClientRect();
   const head = box.querySelector('.ghead');
   const top = v.top + (head ? head.offsetHeight : 0);
-  if (r.top < top) box.scrollTop -= top - r.top + 4;
-  else if (r.bottom > v.bottom) box.scrollTop += Math.min(r.bottom - v.bottom + 4, r.top - top);
+  if (r.top < top || r.bottom > v.bottom) {
+    // On a long jump keep both neighbours in sight. Never move a visible pick.
+    box.scrollTop += (r.top + r.bottom - top - v.bottom) / 2;
+  }
 }
 
 // Keys on a focused row: x marks it; Esc gives the keys back to the diff

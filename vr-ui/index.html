@@ -11,6 +11,22 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%237c3aed'/%3E%3Ctext x='8' y='12' font-size='10' text-anchor='middle' fill='white' font-family='monospace'%3Evr%3C/text%3E%3C/svg%3E">
 </head>
 <body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12M18 9c0 7-12 3-12 7M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6"/></symbol>
+  <symbol id="i-pane" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16"/></symbol>
+  <symbol id="i-view" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 3V7q0-3 3-3Z"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 3V7q0-3 3-3ZM9 11h6m-3-3v6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 9h18"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 4q0-2 2-2h7l5 5v13q0 2-2 2H7q-2 0-2-2ZM14 2v6h5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 5q0-2 2-2h12q2 0 2 2v9l-7 7H6q-2 0-2-2ZM13 21v-5q0-2 2-2h5M8 8h8M8 12h3"/></symbol>
+</svg>
 <div class="skips">
   <button type="button" class="skip" data-skip="#tree">Skip to files</button>
   <button type="button" class="skip" data-skip="#files">Skip to the diff</button>
@@ -18,14 +34,15 @@
 </div>
 <header id="top">
   <div class="row">
-    <button id="toggle-left" class="btn ghost icon" data-action="pane.files"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 2h10.5c.97 0 1.75.78 1.75 1.75v8.5c0 .97-.78 1.75-1.75 1.75H2.75C1.78 14 1 13.22 1 12.25v-8.5C1 2.78 1.78 2 2.75 2ZM2.5 3.75v8.5c0 .14.11.25.25.25H5.5v-9H2.75a.25.25 0 0 0-.25.25Zm4.5 8.75h6.25c.14 0 .25-.11.25-.25v-8.5a.25.25 0 0 0-.25-.25H7Z"/></svg><span class="sr-only">Files</span></button>
-    <span class="brand">vr</span>
+    <span class="brand" aria-label="VR">vr</span>
+    <button id="toggle-left" class="btn ghost icon" data-action="pane.files"><svg class="glyph" aria-hidden="true"><use href="#i-pane"/></svg><span class="sr-only">Files</span></button>
+    <span class="branch-icon"><svg class="glyph" aria-hidden="true"><use href="#i-branch"/></svg></span>
     <select id="wt" aria-label="Worktree" data-action="worktree.pick"></select>
     <span id="live" class="live" title="Live updates"></span>
     <span id="conn" class="conn" role="status" hidden>vr server not reachable · retrying</span>
     <span class="grow"></span>
-    <button id="all-code" class="btn ghost" title="Expand the whole branch, including uncommitted changes">All code</button>
-    <button id="view-toggle" type="button" class="btn ghost" popovertarget="view-options" aria-label="View options"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z"/></svg><span>View</span></button>
+    <button id="all-code" class="btn ghost" title="Expand the whole branch, including uncommitted changes"><svg class="glyph" aria-hidden="true"><use href="#i-code"/></svg>All code</button>
+    <button id="view-toggle" type="button" class="btn ghost" popovertarget="view-options" aria-label="View options"><svg class="glyph" aria-hidden="true"><use href="#i-view"/></svg><span>View</span></button>
     <div id="view-options" popover aria-label="View options">
       <div class="phead"><b>View options</b><span class="grow"></span><button id="refresh" class="btn ghost icon" data-action="refresh" aria-label="Refresh"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a5.5 5.5 0 1 0 5.27 7.07.75.75 0 1 1 1.44.43A7 7 0 1 1 12.95 3.4V2a.75.75 0 0 1 1.5 0v3.25a.75.75 0 0 1-.75.75h-3.25a.75.75 0 0 1 0-1.5h1.58A5.48 5.48 0 0 0 8 2.5Z"/></svg></button></div>
       <div id="range" class="range"></div>
@@ -45,9 +62,9 @@
         </div>
       </div>
     </div>
-    <button id="context-toggle" type="button" class="btn ghost" popovertarget="context" aria-label="Context"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h11a2 2 0 0 1 2 2v13H6a2 2 0 0 0 0 4h13M4 20V5a2 2 0 0 1 2-2M8 8h6M8 12h4"/></svg><span>Context</span></button>
+    <button id="context-toggle" type="button" class="btn ghost" popovertarget="context" aria-label="Context"><svg class="glyph" aria-hidden="true"><use href="#i-book"/></svg><span>Context</span></button>
     <section id="context" popover aria-label="Project context"></section>
-    <button id="toggle-right" type="button" class="btn ghost" data-action="pane.threads" aria-controls="right"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4v-5a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z"/></svg><span class="thread-label">Threads</span><span id="open-count"></span></button>
+    <button id="toggle-right" type="button" class="btn ghost" data-action="pane.threads" aria-controls="right"><svg class="glyph" aria-hidden="true"><use href="#i-chat"/></svg><span class="thread-label">Threads</span><span id="open-count"></span></button>
   </div>
 </header>
 <main id="main">
@@ -62,7 +79,7 @@
       <div class="phead tree-head"><button id="tree-toggle" class="ftoggle" aria-expanded="true" title="Show/hide the file list"><span class="chev"></span></button><span id="tree-total"></span><span class="tree-ctl"><button id="tree-fold" class="btn sm ghost icon" type="button" aria-label="Collapse all folders" data-action="tree.collapseAll"><span class="fold-ic shut" aria-hidden="true"><span class="chev"></span><span class="chev"></span></span></button><button id="tree-unfold" class="btn sm ghost icon" type="button" aria-label="Expand all folders" data-action="tree.expandAll"><span class="fold-ic" aria-hidden="true"><span class="chev"></span><span class="chev"></span></span></button><span id="vfilter" class="seg sm" role="group" aria-label="Which files to show"></span></span></div>
       <div id="tree-note" class="tree-note muted small" role="status" aria-live="polite" hidden></div>
       </div>
-      <input id="tree-filter" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" data-action="files.filter">
+      <label class="search"><svg class="glyph" aria-hidden="true"><use href="#i-find"/></svg><input id="tree-filter" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" data-action="files.filter"></label>
       <div id="tree"></div>
     </div>
   </nav>

@@ -38,8 +38,9 @@ The agent decides when something is worth keeping. Each tool works alone.
   locally ignores it and `project/materials/` through Git's `info/exclude`.
   Rules apply across linked worktrees. The files stay in the worktree
   where you wrote them and disappear when you remove it.
-- **◇** marks a commit with a Git note. Select it and expand **Why?** to
-  read what motivated the change. The commit message and hash stay intact.
+- The note icon marks a commit with a Git note. Select it and open **Why?**
+  to read what motivated the change. **Message** shows the commit body
+  when present. Adding a note leaves the message and hash intact.
 - **Knowledge** lives in ordinary versioned `knowledge/*.md` files. Reserve
   it for concise, proven lessons that apply across projects in this repo.
 

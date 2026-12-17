@@ -1,7 +1,7 @@
 // The commit bar: the diff pane's header. In a commits view the commit is
 // the context of everything below, so it shows in full: its subject
 // (wrapping, never cut), short sha, author and date, its read state and
-// its message body (folded when long). A range lists its commits' subjects;
+// its optional message and rationale. A range lists its commits' subjects;
 // the uncommitted node says so; the whole-branch views (Worktree, HEAD)
 // name the range. Its nav row moves between commits: ◀ older, the
 // position ('3 / 7'), newer ▶, and Next unread → (their keys are in
@@ -14,7 +14,7 @@
 // has scrolled away) sticks under the page header; --h-cbnav carries its
 // height so the diff's sticky heads sit below it.
 
-import { $, h, put } from './dom.js';
+import { $, h, icon, put } from './dom.js';
 import { shortSha, fmtTime } from './fmt.js';
 import { renderMarkdown } from './md.js';
 import { S, on } from './state.js';
@@ -22,7 +22,6 @@ import { positionText, position } from './commitnav.js';
 import { graphNode, reviewOrder, selectedIds, readState, stepTarget, nextUnreadId, olderCommit, newerCommit, goNextUnread, endLabel } from './graph.js';
 
 const W = 'worktree';
-const BODY_OPEN_MAX = 6; // a body up to this many lines starts unfolded
 
 const STATE_WORD = {
   read: () => 'read',
@@ -49,7 +48,7 @@ export function pageTitle() {
   return ['vr', what, name].filter(Boolean).join(' · ');
 }
 
-let bodyOpen = new Map(); // sha -> unfolded, as the user left it this session
+const expanded = new Set();
 
 function stateChip(id) {
   const st = readState(id);
@@ -57,26 +56,19 @@ function stateChip(id) {
   return h('span', { class: `cb-state gs-${st.state}` }, STATE_WORD[st.state](st));
 }
 
-function bodyEl(id, body) {
-  if (!body) return null;
-  const lines = body.split('\n').length;
-  const open = bodyOpen.has(id) ? bodyOpen.get(id) : lines <= BODY_OPEN_MAX;
-  const d = h('details', { class: 'cb-body', open: open || null },
-    h('summary', { class: 'muted small' }, `Message · ${lines} line${lines === 1 ? '' : 's'}`),
-    h('pre', null, body));
-  d.addEventListener('toggle', () => bodyOpen.set(id, d.open));
-  return d;
-}
-
-const openNotes = new Set();
-
-function why(n) {
-  if (!n.note) return null;
-  const el = h('details', { class: 'cb-body cb-note', open: openNotes.has(n.sha) },
-    h('summary', { title: 'Git note · refs/notes/vr' }, 'Why?'),
-    h('div', { class: 'md' }, renderMarkdown(n.note)));
-  el.addEventListener('toggle', () => el.open ? openNotes.add(n.sha) : openNotes.delete(n.sha));
-  return el;
+// Disclosures stay in place when opened. The panels follow the metadata.
+function disclosure(id, label, title, content) {
+  const panel = h('div', { class: 'cb-detail', id, hidden: !expanded.has(id) }, content);
+  const toggle = h('button', {
+    class: 'cb-toggle', title, 'aria-controls': id, 'aria-expanded': String(!panel.hidden),
+    onclick: () => {
+      panel.hidden = !panel.hidden;
+      if (panel.hidden) expanded.delete(id);
+      else expanded.add(id);
+      toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    },
+  }, label, h('span', { class: 'chev', 'aria-hidden': 'true' }));
+  return { toggle, panel };
 }
 
 function commitHead(id) {
@@ -86,10 +78,16 @@ function commitHead(id) {
   }
   const n = graphNode(id);
   if (!n) return [h('h2', { class: 'cb-subj' }, endLabel(id)), h('div', { class: 'cb-meta muted' }, 'not on this branch now (amended or rebased)')];
+  const message = n.body && disclosure('message-' + id, 'Message', 'Commit message', h('pre', null, n.body));
+  const why = n.note && disclosure('why-' + id, 'Why?', 'Git note · refs/notes/vr',
+    h('div', { class: 'md' }, renderMarkdown(n.note)));
   return [h('h2', { class: 'cb-subj' }, n.subject || '(no subject)'),
-    h('div', { class: 'cb-meta' }, h('code', { title: n.sha }, shortSha(n.sha)), h('span', null, n.author),
-      h('span', { class: 'muted', title: n.date }, fmtTime(n.date)), stateChip(id), why(n)),
-    bodyEl(id, n.body)];
+    h('div', { class: 'cb-meta' },
+      h('span', { class: 'cb-author' }, n.author),
+      h('span', { title: n.date }, fmtTime(n.date)),
+      h('code', { title: n.sha }, shortSha(n.sha)), stateChip(id),
+      message?.toggle, why?.toggle),
+    message?.panel, why?.panel];
 }
 
 function rangeHead(ids) {
@@ -123,12 +121,12 @@ export function renderCommitBar() {
   const next = nextUnreadId();
   const one = inCommits && (S.from === S.to || ids.length <= 1) ? S.to || S.from : null;
   const nav = h('div', { id: 'cb-nav', class: 'cb-nav' },
-    h('button', { class: 'btn ghost cb-step', type: 'button', disabled: !older || null, onclick: olderCommit, 'data-action': 'commit.older', dataset: { tip: older ? subjectOf(older) || endLabel(older) : 'No older commit' }, 'aria-label': 'Older commit' }, '‹'),
+    h('button', { class: 'btn ghost cb-step', type: 'button', disabled: !older || null, onclick: olderCommit, 'data-action': 'commit.older', dataset: { tip: older ? subjectOf(older) || endLabel(older) : 'No older commit' }, 'aria-label': 'Older commit' }, icon('left')),
     h('span', { class: 'cb-pos', title: 'Position in the branch, oldest first' }, pos ? positionText(pos) : order.length ? `all ${order.length}` : ''),
-    h('button', { class: 'btn ghost cb-step', type: 'button', disabled: !newer || null, onclick: newerCommit, 'data-action': 'commit.newer', dataset: { tip: newer ? subjectOf(newer) || endLabel(newer) : 'No newer commit' }, 'aria-label': 'Newer commit' }, '›'),
+    h('button', { class: 'btn ghost cb-step', type: 'button', disabled: !newer || null, onclick: newerCommit, 'data-action': 'commit.newer', dataset: { tip: newer ? subjectOf(newer) || endLabel(newer) : 'No newer commit' }, 'aria-label': 'Newer commit' }, icon('right')),
     h('span', { class: 'cb-mini' }, one ? subjectOf(one) : inCommits ? `${ids.length} commits` : 'Whole branch'),
     h('span', { class: 'grow' }),
-    next ? h('button', { class: 'btn ghost cb-next', type: 'button', onclick: goNextUnread, 'data-action': 'commit.nextUnread', dataset: { tip: subjectOf(next) || endLabel(next) } }, 'Next unread →')
+    next ? h('button', { class: 'btn ghost cb-next', type: 'button', onclick: goNextUnread, 'data-action': 'commit.nextUnread', dataset: { tip: subjectOf(next) || endLabel(next) } }, 'Next unread', icon('arrow'))
       : order.length ? h('span', { class: 'cb-done muted small' }, '✓ all read') : null);
   let head;
   if (!inCommits) head = branchHead();
@@ -163,4 +161,4 @@ function watchHead() {
 
 on('graph', renderCommitBar);
 on('narrow', () => watchHead());
-on('reset', () => { bodyOpen = new Map(); });
+on('reset', () => { expanded.clear(); });

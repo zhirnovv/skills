@@ -769,7 +769,7 @@ bus (`on`/`emit`).
   `authorLabel` (a coloured name, not a badge), `threadBadge(counts)` (the
   only thread-count UI: tree files and folders, diff folder and file
   headers), diff stats, `fileStat(meta, cls)` (a file's '+a −d', a
-  'bin' chip for a binary file, null for a change with no lines; tree and
+  'bin' chip for a binary file, null for a change with no lines in the
   file header), status letters.
 - `menu.js`: `<details>` dropdowns, built once and updated in place
   (`setMenuDisabled(d, on)`: any `details.menu`; sets `aria-disabled` on its summary, and `initMenus` stops a
@@ -1010,8 +1010,8 @@ bus (`on`/`emit`).
   `olderCommit`, `goNextUnread`, `goPrevUnread` and `landingId` (data.js
   and keys/ import them from here).
 - `graph.js`: the commit graph (`#commits-list.glist.graph` in the
-  sidebar's `#graph-box`, header `#graph-sum`: 'N of M to read' or 'all M
-  read' (`.done`), over the review order) from `S.log`. Rows: the
+  sidebar's `#graph-box`, header `#graph-sum`: 'N unread' or 'All read'
+  (`.done`), with a completion ring over the review order) from `S.log`. Rows: the
   uncommitted changes (`worktree`, when `/api/graph` has `worktree`), the
   commits, then the base (`S.baseRef`, or 'root: <base>
   not found' with `.warn`) or, when `truncated`, '<hidden> older commits
@@ -1079,8 +1079,9 @@ bus (`on`/`emit`).
   `#cb-head`: one commit: `h2.cb-subj` (the full subject, wrapping), the
   short sha, author, `fmt.fmtTime(date)` and `.cb-state.gs-<state>`
   (read, 'k/n read', 'unread · N changes', 'changed since viewed'), then
-  the body (`details.cb-body`, open when at most `BODY_OPEN_MAX` = 6
-  lines or as toggled for that sha this page); the worktree node
+  optional **Message** and **Why?** toggles for the body and Git note.
+  Each `.cb-detail` starts closed and remembers its state per SHA on this
+  page. The worktree node shows
   'Uncommitted changes'; a range 'N commits · a..b' over an `ol.cb-list`
   of sha, subject and state per commit; Worktree / HEAD 'Whole branch:
   <base> → the worktree | HEAD' and the commit count. `pageTitle()`:
@@ -1240,9 +1241,9 @@ bus (`on`/`emit`).
   matches and the view filter lets through (`!f.filtered`); a folder row
   shows when any of its files does and reads shut from `d.treeShut`; a
   revealed file's row has `.is-revealed`. `#tree-total`:
-  `viewfilter.totalText` over both filters, +/− over the shown files.
+  shown and total file counts with `viewfilter.totalText` in the tooltip.
   `#tree-note` (`role=status`, written only when its text changes):
-  `hiddenNote` · Show all, or `clearNote` while `S.inboxClear`. With
+  announces `hiddenNote` or displays `clearNote` while `S.inboxClear`. With
   nothing shown under the text filter: 'No files match “q”' plus '(N
   viewed, hidden by Inbox · Show all)'. Rows keep the path order. `#tree-fold` / `#tree-unfold`:
   `aria-disabled` and `data-why` from `files.treeFoldWhy`, refreshed on

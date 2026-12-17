@@ -10,7 +10,7 @@
 // 'Viewed …' toast's Undo).
 
 import { FileDiff, parseDiffFromFile, parsePatchFiles } from 'https://cdn.jsdelivr.net/npm/@pierre/diffs@1.6.4/+esm';
-import { $, h, put, ltr, plural, retryBtn, paneView, LINE_H } from './dom.js';
+import { $, h, icon, put, ltr, plural, retryBtn, paneView, LINE_H } from './dom.js';
 import { baseName, dirOf, commonDir, dirLabel, annSide, rangeText, renamedFrom, LINK } from './fmt.js';
 import { get } from './api.js';
 import { S, store, isFolded, setFolded, migrateLegacyFolds, emit, on, effectiveStyle, effectiveOverflow, legacyViewed, dropLegacy } from './state.js';
@@ -256,7 +256,7 @@ function makeFile(meta, fd, idx) {
       'aria-label': 'Comment on the file',
       dataset: { tip: top.side === 'deletions' ? 'On the top of the file (line 1 of the old version)' : 'On the top of the file (line 1)' },
       onclick: () => openTopDraft(f),
-    }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '+'), h('span', { class: 'fcomment-t' }, ' Comment')) : null,
+    }, icon('comment'), h('span', { class: 'fcomment-t' }, ' Comment')) : null,
     h('label', { class: 'viewed-toggle', 'data-action': 'viewed.toggle' }, cb, ' Viewed'));
   f.body = h('div', { class: 'fbody', style: `min-height:${estimateHeight(meta, fd)}px` });
   // Binary and empty patches have no body at all: the header note says why.
@@ -808,7 +808,7 @@ function buildFolders(files) {
       // The header's click (any spot but the viewed control) folds; the
       // button is its keyboard and screen-reader handle.
       d.toggleBtn = h('button', { class: 'ftoggle', type: 'button', 'data-action': 'folder.toggle' }, h('span', { class: 'chev' })),
-      h('span', { class: 'dpath', title: `${dir || '/'} · ${plural(fs.length, 'file')}` }, ...dirLabel(dir, S.commonDir)),
+      icon('folder'), h('span', { class: 'dpath', title: `${dir || '/'} · ${plural(fs.length, 'file')}` }, ...dirLabel(dir, S.commonDir)),
       d.threadsEl,
       h('span', { class: 'grow' }),
       d.viewedEl);

@@ -2,7 +2,7 @@
 // badge, diff stats, status letters. One badge primitive (.badge plus a
 // tone) carries every status; style.css defines it once.
 
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { STATUS_LETTER, statusText } from './fmt.js';
 import { pinOf, PIN_TEXT, KIND_LABEL } from './model.js';
 
@@ -95,21 +95,6 @@ export function pinCountBadge(p, n) {
   return badge(`${n} ${p}`, PIN_TONE[p], { outline: true, title: PIN_TEXT[p][1] });
 }
 
-const SVG = 'http://www.w3.org/2000/svg';
-function bubble() {
-  const s = document.createElementNS(SVG, 'svg');
-  s.setAttribute('viewBox', '0 0 16 16');
-  s.setAttribute('width', '12');
-  s.setAttribute('height', '12');
-  s.setAttribute('aria-hidden', 'true');
-  s.setAttribute('class', 'bubble');
-  const p = document.createElementNS(SVG, 'path');
-  p.setAttribute('fill', 'currentColor');
-  p.setAttribute('d', 'M2.75 2h10.5c.97 0 1.75.78 1.75 1.75v6.5c0 .97-.78 1.75-1.75 1.75H8.4l-3.15 2.8A.75.75 0 0 1 4 14.25V12H2.75C1.78 12 1 11.22 1 10.25v-6.5C1 2.78 1.78 2 2.75 2Z');
-  s.appendChild(p);
-  return s;
-}
-
 // The thread-count badge: the only thread-count UI (tree files and folders,
 // diff folder and file headers). counts: model.threadCounts. Toned by the
 // most urgent open thread: your turn, then Claude's; resolved-only is a
@@ -118,25 +103,25 @@ export function threadBadge({ open, mine, total }) {
   if (!total) return null;
   if (!open) {
     const b = badge(String(total), 'subtle', { outline: true, count: true, title: total === 1 ? '1 thread, resolved' : `${total} threads, all resolved` });
-    b.prepend(bubble());
+    b.prepend(icon('chat'));
     return b;
   }
   const title = `${open} open thread${open === 1 ? '' : 's'}${mine ? ` · ${mine} your turn` : ''}`;
   const b = badge(String(open), mine ? 'me' : 'claude', { count: true, title });
-  b.prepend(bubble());
+  b.prepend(icon('chat'));
   return b;
 }
 
 // "+12 −3". cls adds classes to span.cnt; lead goes before the numbers.
 export function diffStat(add, del, cls, lead) {
   return h('span', { class: 'cnt' + (cls ? ' ' + cls : '') }, lead || null,
-    h('span', { class: 'add' }, `+${add}`), ' ', h('span', { class: 'del' }, `−${del}`));
+    add ? h('span', { class: 'add' }, `+${add}`) : null, add && del ? ' ' : null, del ? h('span', { class: 'del' }, `−${del}`) : null);
 }
 
 // A file's change size: "+12 −3", or a 'bin' chip for a binary file (git
 // counts no lines in one, so +0 −0 would be a claim), or nothing for a
 // change without lines (a pure rename, a mode change, an empty file: the
-// header's note says which). The tree and the file header both use it.
+// header's note says which). Counts stay in the diff header.
 export function fileStat(meta, cls) {
   if (meta.binary) return badge('bin', 'neutral', { outline: true, mono: true, title: 'Binary file: no line counts' });
   if (!meta.additions && !meta.deletions) return null;

@@ -282,22 +282,21 @@ function rowAt(y) {
   return 'f:' + sec.dataset.path;
 }
 
-// The file whose section covers the top of the diff view, below the
-// sticky folder header.
+// Follow the first visible file below the sticky folder header, including
+// when the top of the pane falls in the space between two files.
 export function fileInView() {
   const cr = paneView($('#center'));
   const y = cr.top + dheadH() + 8;
-  let last = null;
   for (const d of S.folders ? S.folders.values() : []) {
     if (d.collapsed || d.el.hidden) continue;
     for (const f of d.files) {
       if (f.filtered) continue;
       const r = f.sec.getBoundingClientRect();
-      if (r.top <= y && r.bottom > y) return f;
-      if (r.top <= y) last = f;
+      if (r.top >= cr.bottom) return null;
+      if (r.bottom > y) return f;
     }
   }
-  return last;
+  return null;
 }
 
 // --- the cursor -----------------------------------------------------------------------

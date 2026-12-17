@@ -3,11 +3,11 @@
 // under folder rows that fold (d.treeShut), and the Files header (counts,
 // the hidden or inbox-clear note, the fold buttons).
 
-import { $, h, put, ltr, plural } from './dom.js';
+import { $, h, icon, put, ltr, plural } from './dom.js';
 import { baseName, dirOf, dirText, relDir, renamedFrom } from './fmt.js';
 import { S, emit } from './state.js';
 import { threadCounts } from './model.js';
-import { diffStat, fileStat, statusLetterEl, threadBadge } from './chips.js';
+import { statusLetterEl, threadBadge } from './chips.js';
 import { updateFolderCounts, folderCounts, toggleFolder, scrollToFile, setViewFilter, treeFoldWhy } from './files.js';
 import { setTip } from './tooltip.js';
 import { hiddenNote, clearNote, totalText } from './viewfilter.js';
@@ -110,13 +110,9 @@ export function renderTree() {
   // Shown: matched by the text filter and let through by the view filter.
   const matched = q ? S.files.filter((f) => match.has(f)) : S.files;
   const shown = matched.filter((f) => !f.filtered);
-  let add = 0, del = 0;
-  for (const f of shown) {
-    add += f.meta.additions;
-    del += f.meta.deletions;
-  }
   const count = totalText(shown.length, S.files.length);
-  put($('#tree-total'), h('b', null, count + ' '), diffStat(add, del));
+  put($('#tree-total'), h('b', null, 'Files'), h('span', { class: 'tree-number' },
+    shown.length === S.files.length ? String(shown.length) : `${shown.length} / ${S.files.length}`));
   $('#tree-total').title = count;
   const flat = S.folders.size === 1 && S.folders.has('');
   $('#tree').classList.toggle('flat', flat);
@@ -145,30 +141,34 @@ export function renderTree() {
       const tip = q ? ' (folders stay open while filtering)' : folded ? ' (collapsed: click to expand)' : ' (click to collapse)';
       rows.push(h('button', { class: 'tdir' + (folded ? ' folded' : ''), dataset: { k: 'd:' + dir }, tabindex: '-1', 'aria-expanded': String(!folded), onmousedown: noFocus, title: (dir || '/') + tip, onclick: () => foldFromTree(d) },
         h('span', { class: 'tcaret' }, h('span', { class: 'chev' })),
-        h('span', { class: 'tdname' }, ...(inLabel ? marked(label, off, m, ltr) : [ltr(label)])),
-        // Always shown, folded or not: the sum over its files shown.
+        icon('folder'), h('span', { class: 'tdname' }, ...(inLabel ? marked(label, off, m, ltr) : [ltr(label)])),
+        // Shown when folded, summed over files that pass the filters.
         threadBadge(folderCounts(d, shownIn.get(d)))));
       lastDir = dir;
     }
     if (folded) continue;
     const counts = threadCounts([...(f.threads || []), ...(f.ghostList || [])]);
     const st = f.state || {};
+    const stats = f.meta.binary ? 'Binary file' : [
+      f.meta.additions && '+' + f.meta.additions,
+      f.meta.deletions && '−' + f.meta.deletions,
+    ].filter(Boolean).join(' ');
     rows.push(h('button', {
       class: 'tfile' + (f.viewed ? ' is-viewed' : '') + (f.changedSinceViewed ? ' is-changed' : '') + (f.partly ? ' is-partly' : '') + (f.revealed && !f.inbox && !S.inboxClear && S.viewFilter === 'inbox' ? ' is-revealed' : ''),
-      title: (renamedFrom(f.meta) ? `${f.meta.oldPath} → ${p}` : p) + (f.revealed && !f.inbox && !S.inboxClear ? '\nShown for its thread; outside the inbox' : ''),
+      title: (renamedFrom(f.meta) ? `${f.meta.oldPath} → ${p}` : p) + (stats ? '\n' + stats : '') + (f.revealed && !f.inbox && !S.inboxClear ? '\nShown for its thread; outside the inbox' : ''),
       dataset: { k: 'f:' + p },
       tabindex: '-1',
       onmousedown: noFocus,
       onclick: () => { scrollToFile(f); emit('file-cursor', f); },
     },
-    statusLetterEl(f.meta, f.fd),
+    icon('file'),
     h('span', { class: 'tname' }, ...marked(baseName(p), p.length - baseName(p).length, m)),
     match.has(f) && match.get(f).old ? fromHint(f.meta, match.get(f).old) : null,
     // Not viewed as it is now: changed since viewed (•), or partly (◐).
     f.changedSinceViewed ? h('span', { class: 'tmark', title: 'Changed since viewed' }, '•')
       : f.partly ? h('span', { class: 'tmark partly', title: `Partly viewed (${st.k} of ${st.n} changes)` }, '◐') : null,
     threadBadge(counts),
-    fileStat(f.meta, 'tcnt')));
+    statusLetterEl(f.meta, f.fd)));
   }
   // (Under Inbox some file always shows: an empty inbox shows them all.)
   if (!shown.length && S.files.length && q) {
@@ -181,16 +181,14 @@ export function renderTree() {
   emit('tree');
 }
 
-// The note under the Files header: what Inbox hides, with Show all; or
-// 'Inbox clear · N files viewed'. A live region: written only when its
-// text changes.
+// Announce how many files Inbox hides. Show the note when Inbox clears.
 function renderNote(text) {
   const el = $('#tree-note');
   if (!el || el.dataset.text === text) return;
   el.dataset.text = text;
   el.hidden = !text;
-  const all = S.hiddenCount && !S.inboxClear;
-  put(el, ...(text ? [h('span', null, text)] : []), ...(text && all ? [' · ', showAll('Show all', `Show the ${plural(S.hiddenCount, 'hidden file')}`)] : []));
+  el.classList.toggle('sr-only', !S.inboxClear);
+  el.textContent = text;
 }
 
 // The Collapse all / Expand all buttons: aria-disabled (still focusable,

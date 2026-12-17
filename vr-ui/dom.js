@@ -3,6 +3,18 @@
 export const $ = (sel) => document.querySelector(sel);
 export const $$ = (sel, root) => [...(root || document).querySelectorAll(sel)];
 
+// Outline symbols in index.html share the toolbar's text colour.
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'glyph');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.appendChild(use);
+  return svg;
+}
+
 // Height of one diff row in px: --diffs-line-height in style.css.
 export const LINE_H = 24;
 
