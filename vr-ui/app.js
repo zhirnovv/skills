@@ -4,10 +4,9 @@
 // (state.js); the server is the source of truth and pushes changes over
 // /api/events. This module only wires the page up.
 
-import { get } from './api.js';
-import { renderMarkdown } from './md.js';
-import { $, $$, h, put } from './dom.js';
-import { S, NARROW, readUrl, readPrefs, on, liveView, dropLegacyViewedAt } from './state.js';
+import { initContext, syncReader } from './artifacts.js';
+import { $, $$ } from './dom.js';
+import { S, NARROW, viewQuery, readUrl, readPrefs, on, liveView, dropLegacyViewedAt } from './state.js';
 import { initMenus } from './menu.js';
 import { start, loadDiff, loadThreads, refresh, switchWorktree, applyUrl } from './data.js';
 import { SEND } from './actions.js';
@@ -35,26 +34,6 @@ async function allCode() {
   $('#center').scrollTop = 0;
   if (S.layout.max && S.layout.max !== 'diff') setMax(null);
   if (matchMedia(NARROW).matches) $('#center').scrollIntoView();
-}
-
-function initContext() {
-  const panel = $('#context');
-  on('reset', () => {
-    panel.hidePopover();
-    put(panel);
-  });
-  panel.ontoggle = async (e) => {
-    if (e.newState !== 'open' || !S.wt) return;
-    put(panel, 'Loading…');
-    try {
-      const { text } = await get('/api/context', { wt: S.wt }, { latest: 'context' });
-      put(panel, h('b', null, 'Project context'), text.trim()
-        ? h('div', { class: 'md' }, renderMarkdown(text))
-        : h('p', { class: 'muted' }, 'No local context in project/CONTEXT.md yet.'));
-    } catch (e) {
-      if (!e.quiet) put(panel, e.message);
-    }
-  };
 }
 
 function wire() {
@@ -105,7 +84,11 @@ function wire() {
   on('narrow', applyStyle);
 
   // Back / forward between the views the user picked (writeUrl push).
-  window.addEventListener('popstate', applyUrl);
+  window.addEventListener('popstate', async () => {
+    // Opening a document leaves the mounted diff, scroll and drafts intact.
+    if (location.search !== viewQuery()) await applyUrl();
+    syncReader();
+  });
 }
 
 async function main() {
@@ -122,6 +105,7 @@ async function main() {
   initGraphSplit();
   if (note) toast(note);
   await start();
+  syncReader();
 }
 
 main();

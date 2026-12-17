@@ -70,7 +70,7 @@ function dismiss(t) {
 }
 
 // The one wording for a failed action: '<what>: <reason>' (e.g. 'Could not
-// send to Claude: the vr server is not reachable').
+// send to Claude: the Deck server is not reachable').
 export function toastError(what, e, opts) {
   toast(`${what}: ${(e && e.message) || e}`, 'err', null, opts);
 }

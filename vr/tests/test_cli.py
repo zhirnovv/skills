@@ -307,6 +307,15 @@ class ServerProcessTest(CliBase):
         # Stand-in server: cmdline contains "serve" like the real one.
         return [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"]
 
+    def test_artifact_link(self):
+        self.vr("context", "--init", "--wt", self.wt)
+        self.vr("open", self.wt, "--artifact", "missing.md", rc=1)
+        self.assertFalse(os.path.exists(cli.pidfile_path()))
+        write(self.wt, "project/materials/map #1.html", "<title>Map</title>")
+        with mock.patch.object(cli, "_serve_argv", self.fake_argv):
+            d = self.vrj("open", self.wt, "--port", str(self.port), "--artifact", "map #1.html")
+            self.assertEqual(d["url"], f"http://localhost:{self.port}/?wt={self.wt}#artifact=map%20%231.html")
+
     def test_open_status_stop(self):
         _, _ = self.vr("status", rc=1)
         with mock.patch.object(cli, "_serve_argv", self.fake_argv):

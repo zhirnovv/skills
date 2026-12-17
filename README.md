@@ -9,18 +9,17 @@ Vasily's personal skills, as a Claude Code plugin. Its skills load as
 |-------|--------------|
 | `blast-radius` | Finds what a change breaks somewhere else (current diff or latest commits by default) and proves the one fact its safety rests on by running code. |
 | `grill` | Interviews you in rounds about a plan, decision or idea, with a recommended answer per question, until nothing is left assumed. |
-| `overview` | Draws a one-screen map of a module: parts, callers in (counted by `scripts/overview-facts`), what it uses, unused code (`✗`, or `✗?` when only named in a string) and where blast radius meets churn. Diagram plus three lines; an interactive page from `artifact.html` on request. |
-| `narrow-down` | Looks closely at one function, type or file: dependencies both ways, a walk by line range, each assumption with what makes it true (or "nothing found"), why each odd choice was made (quoted from git), sharp edges. An annotated-listing page from `artifact.html` on request. |
-| `trace` | Follows one concrete input through the code to its effect, hop by hop with file:line, and runs it to prove the path. |
-| `contract` | Lists what a mechanism promises and relies on, marks the rules held only by convention, and tries to break the ones that matter. |
-| `precedent` | Finds how this codebase already builds that kind of thing, checks the examples are alive and current, and picks one to copy. |
-| `fence` | Recovers from git history, PRs and issues why code is the way it is, and tests whether the reason still holds. |
-| `prior-art` | Researches how real systems elsewhere solved the same problem, from primary sources, including one idea from another field, and fits them to this codebase. |
+| `overview` | One-screen architecture diagram or interactive dependency map. |
+| `narrow-down` | Annotated source with dependencies, assumptions and sharp edges. |
+| `trace` | One input through the code to its observable effects. |
+| `contract` | Table of promises, assumptions, enforcement and failure modes. |
+| `research` | Compare local precedents or external prior art and recommend an approach. |
+| `fence` | Explain a historical constraint and whether it still applies. |
 | `remember` | Keeps important project constraints, explains a change of direction or saves an exceptional repo lesson. |
-| `review` | Answers and fixes VR threads. Use `/v:review review` to leave findings on the branch. |
+| `review` | Answers and fixes Deck threads. Use `/v:review review` to leave findings on the branch. |
 | `finalize` | Checks a branch for merge. On request, restacks it and verifies the final tree and rationale. |
 
-## Everyday use
+## Everyday use in Deck
 
 Start working in any worktree. Review commits with `vr open` and leave a
 comment where you want to discuss something. Run `/v:review` to follow up.
@@ -56,14 +55,41 @@ review the **whole ref** for private content, then push it explicitly with
 `git push origin refs/notes/vr`. A fresh clone can fetch it with
 `git fetch origin refs/notes/vr:refs/notes/vr`. Rewrites can leave notes
 on the old commits. Check the reason still applies before copying a note
-with `git notes --ref=vr copy OLD NEW`. VR makes no automatic guesses.
+with `git notes --ref=vr copy OLD NEW`. Deck makes no automatic guesses.
 
 Existing numbered notes remain available as source material. Leave them
 in place. There is no migration step. Use any research skill independently.
 
-## Branch review: `vr`
+## Artifacts in Deck
 
-`vr` is a review page for a branch, GitHub "Files changed" style: the diff
+Choose **Context → Artifacts** to open a worktree's maps, annotated source
+and reports. **Copy link** reopens the document in this worktree.
+**Back to diff** returns to your review. Quick answers stay in chat.
+The presentation skills share [one output guide](references/output.md)
+and save substantial work locally by default.
+
+```sh
+vr context --init
+# Save a new report as project/materials/retry-options.md
+vr open --artifact retry-options.md
+```
+
+Deck lists ignored Markdown and HTML files directly inside
+`project/materials/`, newest first. Use an H1 or an HTML title. A first
+line like `<!-- vr-commit: c0e2566 -->` optionally labels a snapshot.
+No database or registration is needed. Reopen the menu to pick up edits.
+Use self-contained HTML with inline CSS and scripts. Interactive pages
+run in sandboxed frames. Markdown supports fenced diagrams and simple
+pipe tables with outer pipes.
+
+Anyone who can reach the server can read these documents. Keep private
+material out of this folder. Nested files, dotfiles, tracked files, links
+and files over 4 MiB are excluded. Removing a worktree removes its local
+documents. Copy anything worth keeping before removal.
+
+## Branch review with `vr`
+
+`vr` opens Deck for a branch review. The page shows the diff
 of a worktree against its merge-base with the repo's default branch
 (the HEAD of `origin`, or of the first remote; else `main`/`master`;
 any other base per view: `vr open --base REF`, `?base=` in the URL, or
@@ -81,7 +107,7 @@ vr list --open        # threads in the terminal; also show, comment, reply, reso
 ```
 
 - **Threads** are Markdown files in `<worktree>/project/reviews/<branch>/threads/`
-  (VR locally excludes `/project/reviews/` on first write), mirrored to
+  (Deck locally excludes `/project/reviews/` on first write), mirrored to
   `~/.local/share/vr/archive/` so they
   survive `git worktree remove` (`vr restore <key>`). Server pid and log:
   `~/.local/state/vr/`.
@@ -120,7 +146,7 @@ claude-v
 
 The launcher uses this checkout for `v` and `vr` and keeps the other Verse
 plugins. To use the launcher on your own repo, run `/path/to/v/bin/claude-v`
-from that worktree. The server exposes review data, context and notes
+from that worktree. The server exposes review data, artifacts, context and notes
 to anyone who can reach it. Use a trusted environment or bind to loopback
 with `vr open --host 127.0.0.1` when starting a local server.
 
@@ -142,7 +168,7 @@ Use a new directory for each run. The fixture uses synthetic measurements
 and dates. The project and its tests run offline with Python 3.11 or newer.
 
 - **rollout** opens partway through 153 commits. Explore **Why?**, **Context**,
-  the thread filters and **All code**. Several review pins are deliberately
+  **Artifacts**, the thread filters and **All code**. Several review pins are deliberately
   outdated and a reviewed local file changed again.
 - **recovery** with **View → Base** set to `relay/04-delivery` isolates five
   commits in the nine-layer stack. Compare with `main` to include earlier

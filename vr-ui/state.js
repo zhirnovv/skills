@@ -6,6 +6,7 @@ import { validFilter } from './viewfilter.js';
 
 export const S = {
   wt: null,
+  artifactTitle: null, // Set while the Deck reader is open.
   // The base the URL picks (?base=), null for the server's default
   // (VR_BASE, else the remote's default branch). Every request carries it
   // (api.js common params); S.baseRef is what the server resolved.
@@ -238,10 +239,7 @@ export function effectiveStyle() {
   return isNarrow() || S.centerNarrow ? 'unified' : S.diffStyle;
 }
 
-// push: a view the user picked (a mode, a commit, a worktree) gets its own
-// history entry, so Back returns to the previous view (app.js handles
-// popstate); corrections and reloads replace the current entry.
-export function writeUrl({ push = false } = {}) {
+export function viewQuery() {
   const p = new URLSearchParams();
   if (S.wt) p.set('wt', S.wt);
   if (S.base) p.set('base', S.base);
@@ -251,10 +249,17 @@ export function writeUrl({ push = false } = {}) {
     if (S.from && S.from !== S.to) p.set('from', S.from);
     if (S.to || S.from) p.set('to', S.to || S.from);
   }
-  const q = '?' + p.toString();
+  return '?' + p.toString();
+}
+
+// push: a view the user picked (a mode, a commit, a worktree) gets its own
+// history entry, so Back returns to the previous view (app.js handles
+// popstate); corrections and reloads replace the current entry.
+export function writeUrl({ push = false } = {}) {
+  const q = viewQuery();
   if (q === location.search) return;
   if (push) history.pushState(null, '', q);
-  else history.replaceState(null, '', q);
+  else history.replaceState(null, '', q + location.hash);
 }
 
 // --- bus ------------------------------------------------------------------------

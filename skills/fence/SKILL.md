@@ -1,47 +1,18 @@
 ---
 name: fence
-description: Find out from git history, PRs and issues why code is the way it is, and whether that reason still holds, before you change or remove it. Use for "why does this", "why is it done this way", "can I remove this", "is this still needed", "what's this workaround for". Not for what the code does (trace) or what it guarantees (contract).
+description: Explain why a workaround or unusual choice exists, whether the original reason still holds and what removing it would risk.
 ---
 
-# Fence
+# Historical rationale
 
-Before removing a fence, find out why it was built, and whether the
-reason is still there.
+Use [the shared output guide](../../references/output.md). Open with a
+verdict on whether the constraint still applies.
 
-The record and your guess look the same in a writeup. Keep them apart:
-quote what the history says, and label everything else a guess.
+- **Then** — cite the introducing change and the decisive evidence from
+  its Git note, message, issue or PR. Label any inferred motive.
+- **Now** — show what changed or confirm the condition still exists.
+- **Removal** — name the regression and the smallest check that would
+  catch it.
 
-Before you start, read `../../references/how-sure.md`,
-`../../references/history.md` and `../../references/project.md`
-(relative to this skill's base directory) and follow them.
-
-## Steps
-
-1. **Pin the fence.** The exact lines, config or behaviour in question.
-2. **Find when it appeared,** following `history.md` steps 1-2.
-3. **Read the record,** following `history.md` steps 3-4. Collect every
-   reason it gives, including ones later commits added for keeping it.
-4. **Check the reason still holds.** Test the reason, not the fence:
-   - **Check its conditions directly.** A dependency bug: compare the
-     pinned version with the one that fixed it. A caller, platform or
-     flag: is it still there?
-   - **When it takes a run,** write a scratch script that imports the
-     real code, disables the fence at runtime (mock, patch or override),
-     and runs the test that came with it.
-   - **When neither works,** hand back the exact change and test command
-     for the user to run, and mark the fact unproven.
-
-   Never edit, stash, branch or copy the user's repo to do this.
-
-## What to hand back
-
-Use these headings, in this order.
-
-- **The fence.** What it is, file:line.
-- **Why it was built.** Quoted from the record, with sha, PR or issue.
-  Or "the record doesn't say", with what you read.
-- **Does the reason still hold.** Yes, no, or partly, labelled
-  **Proven (step N)** or **Unproven (step N)**, with the proof.
-- **Guesses.** Anything not in the record, labelled as such.
-- **If you remove it.** What to watch, and the test that would catch a
-  regression.
+If the record is silent, say so. Current behavior alone cannot establish
+the original intent.

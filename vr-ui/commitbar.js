@@ -45,7 +45,7 @@ export function pageTitle() {
     const ids = selectedIds();
     what = ids.length > 1 ? `${ids.length} commits` : subjectOf(S.to || S.from);
   }
-  return ['vr', what, name].filter(Boolean).join(' · ');
+  return ['Deck', S.artifactTitle || what, name].filter(Boolean).join(' · ');
 }
 
 const expanded = new Set();

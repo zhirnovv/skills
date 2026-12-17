@@ -1,10 +1,10 @@
 ---
 name: review
-description: Address VR review comments and questions through vr, or use /v:review review to inspect a branch and leave inline threads. For conversations on the VR page.
+description: Address Deck review comments and questions through vr, or use /v:review review to inspect a branch and leave inline threads. For conversations on the Deck page.
 allowed-tools: Bash(vr *), Bash(git diff *), Bash(git log *), Bash(git show *), Read, Grep, Glob
 ---
 
-# Review in VR
+# Review in Deck
 
 `$ARGUMENTS` may name a worktree or branch, and optionally `review`.
 

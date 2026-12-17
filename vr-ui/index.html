@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>vr</title>
+<title>Deck</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/monaspace-neon@5.3.0/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/monaspace-neon@5.3.0/600.css">
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%237c3aed'/%3E%3Ctext x='8' y='12' font-size='10' text-anchor='middle' fill='white' font-family='monospace'%3Evr%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6L12 2 21 6 12 10ZM3 11L12 15 21 11M3 16L12 20 21 16' fill='none' stroke='%23554bd2' stroke-width='2.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="artifacts.css">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -26,6 +27,8 @@
   <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 5q0-2 2-2h12q2 0 2 2v9l-7 7H6q-2 0-2-2ZM13 21v-5q0-2 2-2h5M8 8h8M8 12h3"/></symbol>
+  <symbol id="i-deck" viewBox="0 0 24 24"><path d="M3 6L12 2 21 6 12 10ZM3 11L12 15 21 11M3 16L12 20 21 16"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9 15l6-6M7 10l-3 3a5 5 0 0 0 7 7l3-3M10 7l3-3a5 5 0 0 1 7 7l-3 3"/></symbol>
 </svg>
 <div class="skips">
   <button type="button" class="skip" data-skip="#tree">Skip to files</button>
@@ -34,12 +37,12 @@
 </div>
 <header id="top">
   <div class="row">
-    <span class="brand" aria-label="VR">vr</span>
+    <span class="brand"><svg class="glyph" aria-hidden="true"><use href="#i-deck"/></svg>Deck</span>
     <button id="toggle-left" class="btn ghost icon" data-action="pane.files"><svg class="glyph" aria-hidden="true"><use href="#i-pane"/></svg><span class="sr-only">Files</span></button>
     <span class="branch-icon"><svg class="glyph" aria-hidden="true"><use href="#i-branch"/></svg></span>
     <select id="wt" aria-label="Worktree" data-action="worktree.pick"></select>
     <span id="live" class="live" title="Live updates"></span>
-    <span id="conn" class="conn" role="status" hidden>vr server not reachable · retrying</span>
+    <span id="conn" class="conn" role="status" hidden>Deck server not reachable · retrying</span>
     <span class="grow"></span>
     <button id="all-code" class="btn ghost" title="Expand the whole branch, including uncommitted changes"><svg class="glyph" aria-hidden="true"><use href="#i-code"/></svg>All code</button>
     <button id="view-toggle" type="button" class="btn ghost" popovertarget="view-options" aria-label="View options"><svg class="glyph" aria-hidden="true"><use href="#i-view"/></svg><span>View</span></button>
@@ -62,7 +65,7 @@
         </div>
       </div>
     </div>
-    <button id="context-toggle" type="button" class="btn ghost" popovertarget="context" aria-label="Context"><svg class="glyph" aria-hidden="true"><use href="#i-book"/></svg><span>Context</span></button>
+    <button id="context-toggle" type="button" class="btn ghost" popovertarget="context" aria-label="Context" title="Context and artifacts"><svg class="glyph" aria-hidden="true"><use href="#i-book"/></svg><span>Context</span></button>
     <section id="context" popover aria-label="Project context"></section>
     <button id="toggle-right" type="button" class="btn ghost" data-action="pane.threads" aria-controls="right"><svg class="glyph" aria-hidden="true"><use href="#i-chat"/></svg><span class="thread-label">Threads</span><span id="open-count"></span></button>
   </div>
@@ -104,6 +107,20 @@
     </div>
   </aside>
 </main>
+<dialog id="reader" aria-label="Deck artifacts">
+  <header>
+    <button class="btn ghost" id="back-diff" autofocus><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg>Back to diff</button>
+    <span id="reader-title"></span>
+    <code id="reader-commit"></code>
+    <button class="btn" id="copy-artifact" aria-label="Copy link"><svg class="glyph" aria-hidden="true"><use href="#i-link"/></svg><span>Copy link</span></button>
+  </header>
+  <nav aria-label="Artifacts">
+    <div class="reader-label"><svg class="glyph" aria-hidden="true"><use href="#i-deck"/></svg>Artifacts</div>
+    <div id="reader-list"></div>
+  </nav>
+  <select id="reader-pick" aria-label="Choose artifact"></select>
+  <section id="reader-body" aria-label="Artifact content" tabindex="0"></section>
+</dialog>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>

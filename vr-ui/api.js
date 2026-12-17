@@ -56,7 +56,7 @@ async function handle(res) {
     }
     throw new ApiError(res.status, msg, data && typeof data === 'object' ? data : null);
   }
-  if (text && data == null) throw new ApiError(res.status, 'the vr server sent an unreadable reply');
+  if (text && data == null) throw new ApiError(res.status, 'the Deck server sent an unreadable reply');
   return data;
 }
 
@@ -91,8 +91,8 @@ async function send(url, init, latest) {
     res = await handle(await fetch(url, { ...init, signal: ctl.signal }));
   } catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(0, ctl.signal.aborted
-      ? `the vr server is not answering (no reply in ${REQUEST_TIMEOUT_MS / 1000} s)`
-      : 'the vr server is not reachable');
+      ? `the Deck server is not answering (no reply in ${REQUEST_TIMEOUT_MS / 1000} s)`
+      : 'the Deck server is not reachable');
     if (stale()) throw quiet(err);
     if (err.status === 410 && e0 === epoch && onGone) {
       onGone(err.message);

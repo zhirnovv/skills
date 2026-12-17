@@ -658,6 +658,12 @@ def cmd_context(args):
 
 def cmd_open(args):
     wt = resolve_wt(args.worktree or args.wt)
+    if args.artifact is not None:
+        from .artifacts import artifacts
+        try:
+            artifacts(wt, args.artifact)
+        except FileNotFoundError as e:
+            raise CliError(str(e)) from e
     port = args.port or default_port()
     repo = repo_of(wt)
     info = running()
@@ -671,6 +677,8 @@ def cmd_open(args):
                        f"not {repo}; `vr stop` it first, or start a second server with its own "
                        f"state dir: VR_STATE_DIR=<dir> vr open {wt} --port <other port>")
     url = page_url(info["port"], wt, args.base)
+    if args.artifact:
+        url += "#artifact=" + urllib.parse.quote(args.artifact, safe="")
     base_found = gitx.base_found(wt)
     if not base_found and not args.json:
         print(f"warning: base {gitx.base_ref(wt)} not found (or shares no history with HEAD); "
@@ -740,6 +748,7 @@ def build_parser():
     p = add("context", cmd_context, "read project/CONTEXT.md in this worktree")
     p.add_argument("--init", action="store_true", help="prepare local ignores and create the file if missing")
     p = add("open", cmd_open, "start the server if needed and print the page URL")
+    p.add_argument("--artifact", metavar="NAME", help="open a local .md or .html file in project/materials/")
     p.add_argument("worktree", nargs="?", help="worktree to open (default: --wt or cwd's)")
     p.add_argument("--port", type=int)
     p.add_argument("--host", default=DEFAULT_HOST)

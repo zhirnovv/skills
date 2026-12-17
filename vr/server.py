@@ -739,6 +739,18 @@ def r_context(h):
         raise ApiError(400, str(e)) from e
 
 
+@route("GET", r"/api/artifacts")
+def r_artifacts(h):
+    from .artifacts import artifacts
+    wt = h.wt()
+    name = h.qs.get("name")
+    try:
+        result = artifacts(wt, name)
+    except FileNotFoundError as e:
+        raise ApiError(404, str(e)) from e
+    h.json(result if name else {"items": result})
+
+
 @route("GET", r"/api/worktrees")
 def r_worktrees(h):
     out = []

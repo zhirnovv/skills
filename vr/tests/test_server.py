@@ -82,6 +82,25 @@ class ServerTest(unittest.TestCase):
                          (200, {"wt": self.repo, "text": "Local decision"}))
         self.assertNotEqual(self.req("GET", self.q("/api/context", wt=self.ui))[0], 200)
 
+    def test_artifacts_read_only_and_scoped(self):
+        url = "/api/artifacts"
+        path = "project/materials/test #1.html"
+        body = "<title>Report</title><script>window.example = 1</script>"
+        write(self.repo, path, body)
+        self.addCleanup(os.unlink, os.path.join(self.repo, path))
+        response, data, _ = self.req("GET", self.q(url))
+        self.assertEqual(response, 200)
+        self.assertEqual(data["items"][0]["title"], "Report")
+        self.assertNotIn("text", data["items"][0])
+        response, data, reply = self.req("GET", self.q(url, name="test #1.html"))
+        self.assertEqual(response, 200)
+        self.assertEqual(data["text"], body)
+        self.assertIn("application/json", reply.getheader("Content-Type"))
+        self.assertEqual(self.req("GET", self.q(url, name="missing.md"))[0], 404)
+        self.assertEqual(self.req("GET", self.q(url, name="../CONTEXT.md"))[0], 400)
+        self.assertEqual(self.req("GET", self.q(url, wt=self.ui))[0], 400)
+        self.assertEqual(self.req("POST", self.q(url))[0], 405)
+
     # --- guard ---
     def test_post_without_xvr_is_403_and_no_cors(self):
         st, body, r = self.req("POST", self.q("/api/threads"),

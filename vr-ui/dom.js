@@ -114,7 +114,7 @@ export function copyText(text) {
 function legacyCopy(text) {
   const ta = h('textarea', { style: 'position:fixed;top:-100px;opacity:0' });
   ta.value = text;
-  document.body.appendChild(ta);
+  (document.querySelector('dialog[open]') || document.body).appendChild(ta);
   ta.select();
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { /* ignore */ }

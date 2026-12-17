@@ -31,7 +31,7 @@ export function diffQuery(extra) {
   };
 }
 
-// 'vr · <commit subject> · <worktree>' (commitbar.pageTitle; the bar
+// 'Deck · <commit subject> · <worktree>' (commitbar.pageTitle; the bar
 // keeps it current as the view changes).
 function setTitle() {
   document.title = pageTitle();
@@ -49,7 +49,7 @@ export async function start() {
   try {
     await loadWorktrees();
   } catch (e) {
-    const why = e.status ? `The vr server could not list worktrees: ${e.message}` : `${cap(e.message)}.`;
+    const why = e.status ? `The Deck server could not list worktrees: ${e.message}` : `${cap(e.message)}.`;
     put(status, h('div', null, why), retryBtn(start));
     return;
   }
@@ -155,6 +155,8 @@ async function loadWorktrees() {
     // for: another one lands (openView). A URL naming no worktree keeps
     // its view.
     if (want) {
+      // Never resolve a document against the fallback worktree.
+      if (location.hash.startsWith('#artifact=')) history.replaceState(null, '', location.search);
       S.mode = 'worktree';
       S.from = S.to = null;
       S.landing = true;
@@ -196,8 +198,8 @@ export async function refreshWorktrees({ report = false } = {}) {
   }
   const to = st === 'other' && !S.gone && fallbackWt();
   if (to) {
-    toast(`The vr server now serves ${baseName(S.repo)}, not ${baseName(repo)}; showing ${to.name}`);
-    switchWorktree(to.path, { push: false, why: `The vr server now serves ${baseName(S.repo)}` });
+    toast(`The Deck server now serves ${baseName(S.repo)}, not ${baseName(repo)}; showing ${to.name}`);
+    switchWorktree(to.path, { push: false, why: `The Deck server now serves ${baseName(S.repo)}` });
     return false;
   }
   renderWorktrees();

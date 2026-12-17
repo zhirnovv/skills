@@ -1,0 +1,70 @@
+import os
+import unittest
+from pathlib import Path
+
+from vr import store
+from vr.artifacts import MAX_SIZE, artifacts
+from vr.context import context
+from vr.tests.test_gitx import commit, git, make_repo
+
+
+class ArtifactTest(unittest.TestCase):
+    def setUp(self):
+        self.wt = make_repo({"src": "original"})
+        self.folder = Path(self.wt, "project/materials")
+
+    def test_local_discovery_and_snapshot(self):
+        self.assertEqual(artifacts(self.wt), [])
+        self.assertFalse(self.folder.exists())
+        context(self.wt, init=True)
+        old = self.folder / "old.md"
+        old.write_text("# First report\nBody")
+        os.utime(old, (1, 1))
+        html = self.folder / "new #1.html"
+        body = "<title>Code &amp; tests</title><script>1</script>"
+        html.write_text("<!-- vr-commit: 1a2b3c4 -->\n" + body)
+        listing = artifacts(self.wt)
+        self.assertEqual([a["title"] for a in listing], ["Code & tests", "First report"])
+        self.assertNotIn("text", listing[0])
+        self.assertEqual(artifacts(self.wt, html.name)["text"], body)
+        self.assertEqual(listing[0]["commit"], "1a2b3c4")
+        self.assertEqual(git(self.wt, "status", "--porcelain"), "")
+        other = Path(self.wt, "second")
+        git(self.wt, "worktree", "add", "-q", "-b", "topic", str(other))
+        context(str(other), init=True)
+        self.assertEqual(artifacts(str(other)), [])
+        html.unlink()
+        with self.assertRaises(FileNotFoundError):
+            artifacts(self.wt, html.name)
+
+    def test_no_raw_tracked_unignored_or_indirect_reads(self):
+        commit(self.wt, {"project/materials/tracked.md": "# tracked"})
+        (self.folder / "local.md").write_text("# Pending")
+        self.assertEqual(artifacts(self.wt), [])
+        # A repo can include tracked material and locally ignore everything else.
+        (Path(self.wt) / ".git/info/exclude").write_text("/project/materials/\n")
+        self.assertEqual([a["name"] for a in artifacts(self.wt)], ["local.md"])
+        (self.folder / "local.md").unlink()
+        (self.folder / ".private.md").write_text("ignored")
+        (self.folder / "raw.csv").touch()
+        (self.folder / "nested.md").mkdir()
+        (self.folder / "binary.md").write_bytes(b"\x00")
+        (self.folder / "link.md").symlink_to("../../src")
+        os.link(Path(self.wt, "src"), self.folder / "hard.md")
+        os.mkfifo(self.folder / "pipe.md")
+        with (self.folder / "huge.html").open("wb") as f:
+            f.truncate(MAX_SIZE + 1)
+        self.assertEqual(artifacts(self.wt), [])
+        for name in ("../other.md", "/etc/test.md", "sub/page.md", "a\\b.md", ".private.md",
+                     "raw.csv", "tracked.md", "link.md", "hard.md", "nested.md", "pipe.md", "huge.html"):
+            with self.subTest(name=name), self.assertRaises((FileNotFoundError, store.StoreError)):
+                artifacts(self.wt, name)
+
+    def test_reject_symlink_root(self):
+        context(self.wt, init=True)
+        self.folder.rmdir()
+        self.folder.symlink_to(self.wt)
+        with self.assertRaises(store.StoreError):
+            artifacts(self.wt)
+        with self.assertRaises(store.StoreError):
+            context(self.wt, init=True)

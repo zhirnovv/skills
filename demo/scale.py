@@ -15,6 +15,7 @@ from textwrap import dedent
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vr import anchor, gitx, store, viewed
 from vr.context import context
+from documents import seed_documents
 
 if len(sys.argv) != 3:
     sys.exit(__doc__)
@@ -943,6 +944,7 @@ Use **View → Base** to compare a layer with its parent. The recovery change is
 Run `python3 -m relay.report` for the pilot gates and `python3 -m unittest discover` for regressions.""")
 put("project/materials/replay.csv",text("ops/replay.csv"))
 put("project/materials/handoff.md","Synthetic pilot. Re-run the carrier timeout case before expanding Singapore.")
+seed_documents(wt, focus_sha)
 
 thread("relay/dispatch.py",(15,16),"What keeps one bad payload from blocking the queue?",
        "The dispatcher moves a permanent failure to `quarantine` and continues the batch.\n\n- **422** leaves the hot queue.\n- **429** stays eligible for retry.\n- The eighth failed delivery is parked regardless of status.",

@@ -323,8 +323,8 @@ browser reaches the server by another name maps it itself.
 
 | Verb | Behaviour (`--json` output) |
 |---|---|
-| `context [--init]` | `{text}` from worktree-local `project/CONTEXT.md`, empty if absent. Init prepares local ignores for the file and `project/materials/`, then creates the file if missing. |
-| `open [WT] [--port N] [--host H]` | Start `nohup python3 -m vr serve` in the background unless a live server is recorded; wait until the port accepts (exit 1 with the log tail if the child dies). Prints `http://localhost:<port>/?wt=<toplevel>[&base=REF]` (`{url, pid, port, started, wt, log, baseRef, baseFound}`); when the base is not found it warns on stderr that the diff starts at the root commit and to pick one with `--base`. A running server's port wins over `--port`. |
+| `context [--init]` | `{text}` from worktree-local `project/CONTEXT.md`, empty if absent. Init prepares local ignores for the file and `project/materials/`, then creates the file and materials directory if missing. |
+| `open [WT] [--port N] [--host H] [--artifact NAME]` | Start `nohup python3 -m vr serve` in the background unless a live server is recorded; wait until the port accepts (exit 1 with the log tail if the child dies). Validates an optional artifact filename before startup. Prints `http://localhost:<port>/?wt=<toplevel>[&base=REF][#artifact=NAME]` (`{url, pid, port, started, wt, log, baseRef, baseFound}`); when the base is not found it warns on stderr that the diff starts at the root commit and to pick one with `--base`. A running server's port wins over `--port`. |
 | `serve [--port N] [--host 0.0.0.0]` | Foreground: lazily imports `vr.server`, works out the repo (`$VR_REPO`, else the main worktree of `--wt` or cwd's worktree), writes the pidfile with its own pid, calls `server.serve(host=, port=, repo=)`, removes the pidfile on exit (SIGTERM -> SystemExit). Refuses if another live server is recorded. |
 | `status` | Exit 0 and `{running: true, pid, port, host, started, url, log}`, or exit 1 `{running: false}`. |
 | `stop` | SIGTERM (SIGKILL after 5 s), remove the pidfile (`{stopped, pid}`). |
@@ -389,6 +389,8 @@ VR locally excludes `/project/reviews/` when creating the threads directory unle
 
 | Route | Payload / response |
 |---|---|
+| `GET /api/artifacts?wt=` | `{items}` sorted by descending mtime. Items have name, kind, title, modified (epoch milliseconds) and optional commit. Only ignored local top-level .md and .html files in project/materials up to 4 MiB. |
+| `GET /api/artifacts?wt=&name=` | Item plus `text` in JSON. Excludes the optional leading `<!-- vr-commit: SHA -->`. Invalid names return 400, unavailable files 404. |
 | `GET /api/context?wt=` | `{wt, text}` reads the selected worktree's context file without initialization. |
 | `GET /api/worktrees` | `{repo, home, baseRef, worktrees: [{path, name, branch, head, detached, key, exists}]}`; `home` is the worktree `vr open` started the server for, or null (unset, gone) |
 | `GET /api/refs?wt=` | `{wt, default, baseRef, refs}`: `default` the base without `baseRef`, `refs` = `gitx.branch_refs` (the page's base suggestions) |
@@ -582,6 +584,11 @@ import each other (the cycles are safe: no import is used at top level).
 from `keys/`, and nothing imports `app.js`. Cross-module refreshes go through the `state.js`
 bus (`on`/`emit`).
 
+- `artifacts.js` and `artifacts.css` provide the context popover and
+  Deck reader. The URL fragment `#artifact=NAME` opens a modal over the
+  current review. Switching documents replaces that history entry.
+  HTML uses sandboxed srcdoc with only allow-scripts. Markdown uses
+  `renderMarkdown(text, {tables: true})` to add simple pipe tables.
 - `app.js`: entry point. `wire()` (DOM listeners), `main()` (drops the
   legacy `vr:viewed-at:*` keys: `state.dropLegacyViewedAt`), `window.vr`.
   The focus refresh reloads the diff only for `state.liveView()`.
@@ -1085,7 +1092,7 @@ bus (`on`/`emit`).
   'Uncommitted changes'; a range 'N commits · a..b' over an `ol.cb-list`
   of sha, subject and state per commit; Worktree / HEAD 'Whole branch:
   <base> → the worktree | HEAD' and the commit count. `pageTitle()`:
-  'vr · <subject or N commits> · <worktree>' (set on every render;
+  'Deck · <artifact, subject or N commits> · <worktree>' (set on every render;
   `data.setTitle` uses it). A ResizeObserver keeps `--h-cbnav` (the nav
   row's height at phone width, else 0) on `<html>`.
 - `files.js`: the diff pane: folders, files, `FileDiff` rendering (a file

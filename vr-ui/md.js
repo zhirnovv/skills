@@ -6,8 +6,7 @@
 // newlines are soft breaks), with backslash escapes ('\*args' is a literal
 // '*'). Emphasis follows CommonMark's delimiter rules in linear time, so
 // no body can stall the page. Everything is built with DOM text nodes, so
-// no input text is ever parsed as HTML; tables and quotes have no syntax
-// here and keep their lines.
+// no input text is ever parsed as HTML; the reader can opt into simple pipe tables.
 
 // A bare URL runs to whitespace or < >; trailing punctuation is not part of
 // it, nor is a ')' it doesn't open (GFM), so '(see https://x/a_(b))' links
@@ -285,7 +284,7 @@ const indentOf = (ln) => /^ */.exec(ln.replace(/\t/g, '    '))[0].length;
 // top level, closing the lists it leaves. A blank line ends a paragraph
 // but not a list: the next item, or text indented under the item, carries
 // on in it.
-export function renderMarkdown(src) {
+export function renderMarkdown(src, { tables = false } = {}) {
   const frag = document.createDocumentFragment();
   const lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
   const stack = []; // open lists, outermost first: {node, ordered, indent, content, li}
@@ -331,6 +330,28 @@ export function renderMarkdown(src) {
       if (fm[2]) code.dataset.lang = fm[2];
       pre.appendChild(code);
       host.appendChild(pre);
+      continue;
+    }
+    // Artifact reports often compare options. Reuse the same safe inline
+    // renderer for each cell. Fences above always keep their literal pipes.
+    if (tables && ln.trim().startsWith('|') && /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[i + 1])) {
+      flushPara();
+      const wrapper = el('div', 'md-table');
+      const table = el('table');
+      const row = (line, tag) => {
+        const tr = el('tr');
+        for (const cell of line.trim().slice(1).replace(/\|$/, '').split('|')) {
+          const td = el(tag);
+          inline(td, cell.trim());
+          tr.appendChild(td);
+        }
+        table.appendChild(tr);
+      };
+      row(ln, 'th');
+      i++;
+      while (lines[i + 1]?.trim().startsWith('|')) row(lines[++i], 'td');
+      wrapper.appendChild(table);
+      settle(ind).appendChild(wrapper);
       continue;
     }
     // A thematic break: three or more of one of - * _ (checked before

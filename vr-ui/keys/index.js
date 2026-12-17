@@ -38,7 +38,7 @@ export function initKeys() {
   // key it drops a pending sequence (s, Shift-Esc, f must not resolve), and
   // over the ? help it only closes the help.
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ($('#reader').open || e.key !== 'Escape' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopPropagation();
     reset();
