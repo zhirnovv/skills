@@ -95,17 +95,22 @@ def _validate(kind, obj):
     _text(obj, "title")
     if kind == "map":
         _text(obj, "module")
-        nodes = [n for key in ("callers", "parts", "uses") for n in _rows(obj.get(key), key)]
+        parts = _rows(obj.get("parts"), "parts")
+        nodes = parts + _rows(obj.get("callers", []), "callers") + _rows(obj.get("uses", []), "uses")
         ids = {_text(n, "id") for n in nodes}
-        _require(obj["parts"] and len(ids) == len(nodes), "Include parts and use unique node IDs")
-        for part in obj["parts"]:
+        _require(parts and len(ids) == len(nodes), "Include parts and use unique node IDs")
+        for part in parts:
             _text(part, "file")
+            if "code" in part:
+                _text(part, "code")
+                start = part.get("start", 1)
+                _require(type(start) is int and 0 < start < 2**53, "Expected a positive start line")
             _rows(part.get("symbols", []), "symbols")
             _require(isinstance(part.get("marks", []), list), "Expected an array of marks")
         summary = obj.get("summary", {})
         _require(isinstance(summary, dict) and isinstance(summary.get("next", []), list),
                  "Expected a summary object with optional next array")
-        for edge in _rows(obj.get("edges"), "edges"):
+        for edge in _rows(obj.get("edges", []), "edges"):
             _require(_text(edge, "from") in ids and _text(edge, "to") in ids, "Unknown map endpoint")
     elif kind == "source":
         _text(obj, "file")

@@ -1,131 +1,174 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MODULE map</title>
+<title>Module map</title>
 <style>
-[hidden] { display: none !important; }
-/* Layout: a survey sheet. Three bands (callers / module / uses) joined by drawn edges; a detail rail on the right. Fits one laptop screen. */
 :root {
-  --paper: #f7f8fc;
-  --sheet: #ffffff;
-  --ink: #18202c;
-  --muted: #5a6475;
-  --rule: #d6dbe3;
-  --accent: #5146c7;
-  --accent-soft: #eeedff;
-  --hot: #b9480c;
-  --churn: #6d3fd1;
-  --dead: #b42323;
-  --edge: #9aa5b6;
-  --font-text: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-label: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
-  --font-code: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+  --paper:#fff; --ink:#202534; --muted:#626b7b; --rule:#dce0e8; --wire:#a7a6cd;
+  --accent:#5146c7; --wash:#f2f1ff; --board:#f8f9fc; --warn:#9d5313; --teal:#197870;
+  --mono:ui-monospace,"SF Mono",Consolas,monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --paper: #0f131a; --sheet: #161b24; --ink: #e5e9f0; --muted: #96a0b1; --rule: #2a3241;
-    --accent: #86a6ff; --accent-soft: #1d2840; --hot: #f0a04b; --churn: #b9a0ff; --dead: #f27878; --edge: #4d5869;
+@media(prefers-color-scheme:dark) {
+  :root {
+    --paper:#1c2027; --ink:#eceef5; --muted:#a8b1c2; --rule:#373f4f; --wire:#75759c;
+    --accent:#b7b3ff; --wash:#343052; --board:#22272e; --warn:#fbc285; --teal:#79daca;
   }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #0f131a; --sheet: #161b24; --ink: #e5e9f0; --muted: #96a0b1; --rule: #2a3241;
-  --accent: #86a6ff; --accent-soft: #1d2840; --hot: #f0a04b; --churn: #b9a0ff; --dead: #f27878; --edge: #4d5869;
+* { box-sizing:border-box; min-width:0 }
+[hidden] { display:none !important }
+body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 system-ui,sans-serif; overflow-wrap:anywhere }
+main { max-width:1110px; margin:auto; padding:clamp(22px,4vw,50px) clamp(16px,4vw,44px) }
+button,input { color:inherit; background:none; border:0; padding:0; font:inherit; text-align:left; border-radius:7px }
+button,summary { cursor:pointer }
+button:focus-visible,input:focus-visible,summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+button:hover:not(:disabled),summary:hover { color:var(--accent) }
+button:disabled { cursor:default; opacity:.35 }
+button { transition:background .15s,color .15s,border-color .15s }
+svg.icon { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.65 }
+code,pre { font:13px/1.55 var(--mono) }
+h1,h2,h3,p,pre { margin:0 }
+header,.controls,.switch,.history,.name,.stats,.symbol,.caption,.more { display:flex; align-items:center; gap:8px }
+header { justify-content:space-between; flex-wrap:wrap; gap:14px }
+h1 { font-size:clamp(24px,3.2vw,32px); letter-spacing:-.04em; line-height:1.2; font-weight:650 }
+h1 span { color:var(--muted); font-weight:450 }
+#intro { margin:9px 0 0; color:var(--muted); text-wrap:pretty }
+.controls { gap:16px }
+.history { gap:3px }
+.history button { padding:7px; display:grid; place-items:center; color:var(--muted) }
+.history button:enabled:hover { background:var(--board) }
+.switch { gap:2px; padding:3px; border-radius:10px; background:var(--board); border:1px solid var(--rule) }
+.switch button { display:flex; align-items:center; gap:7px; padding:5px 11px; font-size:13px; font-weight:550; color:var(--muted) }
+.switch [aria-pressed=true] { background:var(--paper); color:var(--accent); box-shadow:0 1px 4px #1618351c,0 0 0 1px var(--rule) }
+#board,#files { margin-top:26px }
+#board {
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.08fr);
+  min-height:294px; gap:9%; padding:30px 3.5% 34px; align-items:center;
+  border-radius:16px; border:1px solid var(--rule);
+  background:radial-gradient(var(--rule) .8px,transparent 1px) center / 17px 17px,var(--board);
 }
-* { box-sizing: border-box; }
-html, body { height: 100%; }
-body {
-  margin: 0; background: var(--paper); color: var(--ink);
-  font: 14px/1.45 var(--font-text);
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 14px;
-  display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); gap: 12px;
+#wires { pointer-events:none; position:absolute; inset:0; height:100%; width:100%; overflow:visible }
+#wires path { stroke:var(--wire); fill:none; stroke-width:1.6 }
+#wires path.active { stroke:var(--accent); stroke-width:2.1 }
+#wires circle { fill:var(--wire) }
+#wires circle.active { fill:var(--accent) }
+.side,.hub { position:relative }
+.side { display:grid; gap:8px; align-content:center }
+.side h3,.caption { font-weight:550; font-size:12px; letter-spacing:.01em; color:var(--muted) }
+.side h3 { margin:0 0 3px 3px }
+.side h3 span { font-weight:400; padding-left:5px; font-variant-numeric:tabular-nums }
+.empty { color:var(--muted); font-size:13px; margin-left:3px }
+.node,.hub { background:var(--paper); box-shadow:0 2px 4px #16183506; border-radius:10px; border:1px solid var(--rule); width:100% }
+.node { display:flex; align-items:center; gap:9px; padding:10px 12px }
+.node:hover,.node:focus-visible { border-color:var(--accent) }
+.name { font:500 13px/1.5 var(--mono); overflow-wrap:anywhere }
+.node svg,.name svg { color:var(--muted) }
+.node:hover svg,.node:focus-visible svg { color:inherit }
+svg.use { color:var(--teal) }
+.mult { font:12px/1.5 system-ui,sans-serif; color:var(--muted); margin-left:auto; flex:none }
+.hub { padding:19px; border-color:var(--accent); border-radius:13px; box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 8%,transparent),0 4px 12px #16183508 }
+.hub .name { color:var(--accent); font-size:16px; font-weight:650; letter-spacing:-.03em }
+.hub .icon { width:19px; height:19px; color:inherit }
+.hub p { margin-top:9px; font-size:14px; line-height:1.45 }
+.hub .action { margin-left:auto; width:16px; opacity:.68 }
+.hub:hover { background:var(--wash) }
+.hub:hover .action { opacity:1 }
+.stats { flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+.hub .stats { margin-top:15px; padding-top:11px; border-top:1px solid var(--rule) }
+.stat { white-space:nowrap }
+.mark { display:inline-block; margin-right:5px; font:500 12px/1.5 system-ui,sans-serif; color:var(--accent) }
+.warning { color:var(--warn) }
+.more { color:var(--accent); font-size:13px; justify-self:start; padding:3px }
+#detail { margin:24px 3px 0 }
+#detail h2 { font-size:15px; font-weight:600; letter-spacing:-.02em; margin-top:18px }
+#detail p { margin:9px 0 4px; text-wrap:pretty }
+#detail strong { color:var(--accent); font-weight:620; margin-right:8px }
+.ref { color:var(--muted); font-size:12px }
+.symbol { padding:10px 0; flex-wrap:wrap; gap:4px 16px; border-bottom:1px solid var(--rule) }
+.symbol .name { color:var(--accent); font-weight:600 }
+.symbol .ref { font-family:var(--mono) }
+.symbol .mult { flex:none }
+.symbol p { flex-basis:100% }
+details { margin-top:14px }
+summary { color:var(--accent); font-size:13px; font-weight:550; width:fit-content }
+pre { margin-top:10px; padding:14px 16px; overflow:auto; border-radius:10px; background:var(--board) }
+pre span { display:inline-block; user-select:none; color:var(--muted); min-width:3ch; margin-right:16px; text-align:right }
+footer { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:20px; margin:26px 3px 0; font-size:14px }
+footer h3 { margin-bottom:5px; font-size:13px; font-weight:600; color:var(--muted) }
+footer p { text-wrap:pretty }
+#method { color:var(--muted); font-size:12px; margin:26px 3px 0 }
+#files input { padding:10px 13px; border:1px solid var(--rule); font-size:14px; width:100%; background:var(--board) }
+.group { margin-top:20px }
+.row { display:grid; grid-template-columns:minmax(0,1fr) repeat(3,72px); align-items:center; width:100%; text-align:right; gap:10px; padding:12px; font-size:13px; font-variant-numeric:tabular-nums; border-bottom:1px solid var(--rule); border-radius:0 }
+.row>span:first-child,.row b { text-align:left }
+.row small { color:var(--muted); display:block; font-size:13px; margin-top:3px }
+.row[aria-current] { background:var(--wash); color:var(--accent) }
+.row:hover { background:var(--board) }
+.head { color:var(--muted); font-size:12px }
+.head button { text-align:right }
+.head button:first-child { text-align:left }
+.head .sorted { color:var(--accent) }
+.row.other { grid-template-columns:minmax(0,1fr) }
+@media(max-width:880px) {
+  #board { gap:6%; padding-inline:2.5% }
+  .node { padding:9px 8px; gap:6px }
+  .node .name { gap:6px; font-size:12px }
+  .hub { padding:14px }
+  .hub .name { font-size:14px }
 }
-code, .mono { font-family: var(--font-code); font-size: 12.5px; }
-.num { font-variant-numeric: tabular-nums; }
-
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
-h1 { margin: 0; font: 600 20px/1.2 var(--font-label); letter-spacing: .01em; text-wrap: balance; }
-h1 code { font-size: 18px; font-weight: 500; }
-.meta { color: var(--muted); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
-
-main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; min-height: 0; }
-.map { position: relative; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px;
-  display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden; }
-.band { position: relative; z-index: 1; display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center;
-  gap: 10px; padding: 12px 14px; }
-.band + .band { border-top: 1px dashed var(--rule); }
-.band-label { font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
-.row { display: flex; flex-wrap: wrap; gap: 8px; }
-.modrow { display: flex; gap: 14px; align-items: center; min-width: 0; }
-.modrow > .parts { flex: 1; min-width: 0; }
-.idle { display: grid; gap: 6px; align-content: center; padding-left: 14px; border-left: 1px dashed var(--rule); }
-.idle .part { padding: 6px 9px; grid-template-columns: auto auto; gap: 8px; align-items: center; justify-content: space-between; }
-.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; align-content: center; }
-
-button { font: inherit; color: inherit; }
-.chip, .part { cursor: pointer; text-align: left; background: var(--sheet); border: 1px solid var(--rule); border-radius: 5px; transition: border-color .12s, box-shadow .12s, opacity .12s; }
-.chip { padding: 5px 9px; display: inline-flex; gap: 8px; align-items: baseline; max-width: 100%; overflow-wrap: anywhere; }
-.chip .kind { font: 600 10px/1 var(--font-label); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.part { padding: 9px 10px 8px; display: grid; gap: 4px; }
-.part .file { font-family: var(--font-code); font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
-.part .role { color: var(--muted); font-size: 12.5px; line-height: 1.3; }
-.bar { height: 3px; background: var(--rule); border-radius: 2px; overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--accent); opacity: .55; }
-.stats { display: flex; flex-wrap: wrap; gap: 2px 9px; align-items: center; font-size: 12px; color: var(--muted); }
-.stats > span { white-space: nowrap; }
-.stats b { color: var(--ink); font-weight: 600; }
-.marks { margin-left: auto; display: flex; gap: 4px; }
-.mark { font: 600 11px/1 var(--font-code); padding: 2px 5px; border-radius: 3px; border: 1px solid currentColor; }
-.m-hot { color: var(--hot); } .m-churn { color: var(--churn); } .m-dead { color: var(--dead); }
-.m-maybe { color: var(--dead); border-style: dashed; }
-.part.dead { border-style: dashed; }
-.part.dead .file { text-decoration: line-through; text-decoration-color: var(--dead); }
-
-.chip:hover, .part:hover { border-color: var(--edge); }
-.chip:focus-visible, .part:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sel { border-color: var(--accent) !important; box-shadow: 0 0 0 3px var(--accent-soft); }
-.map.focus .chip:not(.lit) > *, .map.focus .part:not(.lit) > * { opacity: .35; }
-.map.focus .chip:not(.lit), .map.focus .part:not(.lit) { border-color: var(--rule); }
-
-svg.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
-svg.edges path { fill: none; stroke: var(--edge); stroke-opacity: .7; }
-svg.edges path.lit { stroke: var(--accent); stroke-opacity: 1; }
-svg.edges path.dim { stroke-opacity: .12; }
-svg.edges text { font: 500 10.5px var(--font-code); fill: var(--muted); paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }
-svg.edges text.lit { fill: var(--accent); }
-
-aside { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-aside h2 { margin: 0; font: 600 15px/1.25 var(--font-code); overflow-wrap: anywhere; }
-aside h3 { margin: 0 0 4px; font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
-aside p { margin: 0; }
-aside .hint { color: var(--muted); }
-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-td { padding: 3px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
-td:last-child { text-align: right; white-space: nowrap; padding-left: 8px; }
-td .ref { display: block; color: var(--muted); font-family: var(--font-code); font-size: 11px; }
-ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12.5px; }
-
-footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 18px; font-size: 13px; }
-footer .line { display: grid; gap: 2px; }
-footer .k { font: 600 11px/1 var(--font-label); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
-footer .next, footer .legend { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; color: var(--muted); font-size: 12.5px; }
-footer .next code { color: var(--ink); }
-
-@media (max-width: 760px) {
-  html, body { height: auto; }
-  main { grid-template-columns: minmax(0, 1fr); }
-  .band { grid-template-columns: 1fr; }
-  .modrow { flex-direction: column; align-items: stretch; }
-  .idle { padding-left: 0; border-left: 0; }
-  svg.edges { display: none; }
-  footer { grid-template-columns: 1fr; }
+@media(max-width:675px) {
+  #board { grid-template-columns:1fr; gap:35px; padding:20px 14px }
+  .side { grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); gap:7px }
+  .side h3,.more,.empty { grid-column:1/-1 }
+  .side h3 { margin:0 }
+  .node { align-content:center }
+  .hub { width:min(100%,360px); justify-self:center }
+  .hub .stats { margin-top:10px; padding-top:8px }
+  .hub p { margin-top:5px }
+  .controls { flex-direction:row-reverse; width:100%; justify-content:space-between }
+  #board,#files { margin-top:18px }
+  .row { grid-template-columns:minmax(0,1fr) 42px 47px 66px; gap:4px; padding:12px 4px }
+  .row small { font-size:12px }
+  .row .icon { display:none }
+  .head { font-size:11px }
+  .row .name { font-size:12px }
+  .row .name span { overflow-wrap:anywhere }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media(prefers-reduced-motion:reduce) { button { transition:none } }
 </style>
-
+<body>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <div class="controls">
+      <div class="history">
+        <button id="back" title="Back" aria-label="Previous node"></button>
+        <button id="forward" title="Forward" aria-label="Next node"></button>
+      </div>
+      <div class="switch" role="group" aria-label="View">
+        <button id="graphView" aria-controls="graph">Map</button>
+        <button id="fileView" aria-controls="files">Files</button>
+      </div>
+    </div>
+  </header>
+  <p id="intro"></p>
+  <section id="graph" aria-label="Connections">
+    <div id="board">
+      <svg id="wires" aria-hidden="true"></svg>
+      <div id="incoming" class="side"></div>
+      <button id="hub" class="hub"></button>
+      <div id="outgoing" class="side"></div>
+    </div>
+    <section id="detail" aria-live="polite"></section>
+  </section>
+  <section id="files" hidden aria-label="Module files">
+    <input id="search" type="search" placeholder="Find a file, symbol or dependency…" aria-label="Find a file, symbol or dependency">
+    <div id="results"></div>
+  </section>
+  <footer id="foot"></footer>
+  <p id="method"></p>
+</main>
 <!-- Fill this block. Keep it valid JSON; write "<\/" for any "</" inside strings. -->
 <script type="application/json" id="map">
 {
@@ -141,8 +184,8 @@ footer .next code { color: var(--ink); }
   "parts": [
     {"id": "send", "file": "send.py", "lines": 42, "role": "persist, then email with retry", "in": 6, "churn": 5, "marks": ["hot", "churn"],
      "symbols": [{"name": "send", "ref": "notify/send.py:24", "in": 6}, {"name": "_validate", "ref": "notify/send.py:19", "in": 0, "note": "only strips whitespace"}],
-     "note": "Writes the row before delivery; retries block the caller up to ~10s."},
-    {"id": "prefs", "file": "prefs.py", "lines": 9, "role": "in-memory mute set", "in": 2, "churn": 1, "marks": [],
+     "note": "The row is saved before delivery. Retries block the caller for up to 10 seconds."},
+    {"id": "prefs", "file": "prefs.py", "lines": 9, "role": "in-memory mute set", "start": 4, "code": "def is_muted(kind):\n    return kind in muted", "in": 2, "churn": 1, "marks": [],
      "symbols": [{"name": "is_muted", "ref": "notify/prefs.py:4", "in": 2}, {"name": "mute", "ref": "notify/prefs.py:8", "in": 0, "mark": "dead"}]},
     {"id": "template", "file": "template.py", "lines": 2, "role": "wrap body in HTML", "in": 2, "churn": 1, "marks": [],
      "symbols": [{"name": "render", "ref": "notify/template.py:1", "in": 2}]},
@@ -177,147 +220,287 @@ footer .next code { color: var(--ink); }
 }
 </script>
 
-<header>
-  <h1 id="title"></h1>
-  <div class="meta" id="meta"></div>
-</header>
-<main>
-  <section class="map" id="mapEl" aria-label="Module map">
-    <svg class="edges" id="edges" aria-hidden="true"></svg>
-    <div class="band"><div class="band-label">Called by</div><div class="row" id="callers"></div></div>
-    <div class="band"><div class="band-label" id="modLabel">Module</div><div class="modrow"><div class="parts" id="parts"></div><div class="idle" id="idle" hidden><span class="band-label">No callers</span></div></div></div>
-    <div class="band"><div class="band-label">Uses</div><div class="row" id="uses"></div></div>
-  </section>
-  <aside id="detail" aria-live="polite"></aside>
-</main>
-<footer id="foot"></footer>
-
 <script>
-(() => {
-  const D = JSON.parse(document.getElementById("map").textContent);
-  const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const MARK = { hot: ["★", "m-hot", "most inbound callers"], churn: ["↻", "m-churn", "most commits"], dead: ["✗", "m-dead", "no callers found, dynamic use ruled out"], maybe: ["✗?", "m-maybe", "no static callers, but named in a string or config"] };
-  const markHtml = (m) => MARK[m] ? `<span class="mark ${MARK[m][1]}" title="${MARK[m][2]}">${MARK[m][0]}</span>` : "";
+'use strict';
+const $ = id => document.getElementById(id);
+const data = JSON.parse($('map').textContent);
+const ns = 'http://www.w3.org/2000/svg';
+const paths = {
+  select: 'M6 9l6 6 6-6',
+  file: 'M6 3h8l5 5v13H6z M14 3v5h5 M9 12h7 M9 16h4',
+  caller: 'M3 6h7l2 3h9v11H3z M3 10h18',
+  db: 'M3 6a9 3 0 1 0 18 0a9 3 0 1 0-18 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0',
+  use: 'M6 18 18 6 M8 6h10v10',
+  call: 'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16',
+  map: 'M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4',
+  files: 'M4 6h2m3 0h11 M4 12h2m3 0h11 M4 18h2m3 0h11',
+  back: 'M19 12H5l6-6M5 12l6 6', forward: 'M5 12h14l-6-6M19 12l-6 6'
+};
+function add(parent,tag,content,cls) {
+  const el = document.createElement(tag);
+  if (content != null) el.textContent = content;
+  if (cls) el.className = cls;
+  parent.append(el);
+  return el;
+}
+function vector(parent,tag,attrs) {
+  const el = document.createElementNS(ns,tag);
+  for (const [key,val] of Object.entries(attrs)) el.setAttribute(key,val);
+  parent.append(el);
+  return el;
+}
+function icon(parent,key,cls='') {
+  const svg = vector(parent,'svg',{class:'icon '+cls,viewBox:'0 0 24 24','aria-hidden':true});
+  vector(svg,'path',{d:paths[key]});
+  if (cls !== 'action') parent.prepend(svg);
+}
+const nodes = new Map();
+for (const [group,items] of [['file',data.parts],['caller',data.callers || []],['use',data.uses || []]]) {
+  for (const item of items) nodes.set(item.id,{...item,group,incoming:[],outgoing:[]});
+}
+for (const edge of data.edges || []) {
+  nodes.get(edge.from).outgoing.push({id:edge.to,n:edge.n});
+  nodes.get(edge.to).incoming.push({id:edge.from,n:edge.n});
+}
+const label = n => n.file || n.label || n.id;
+function name(parent,n) {
+  const el = add(parent,'span',null,'name');
+  icon(el,n.group === 'use' && ['call','db','file'].includes(n.kind) ? n.kind : n.group,n.group);
+  add(el,'span',label(n));
+}
+function mark(parent,key) {
+  const marks = {hot:'Most references',churn:'Most commits',dead:'Unused',maybe:'Possible dynamic use'};
+  if (Object.hasOwn(marks,key)) add(parent,'span',marks[key],['dead','maybe'].includes(key) ? 'mark warning' : 'mark');
+}
+const path = data.module.replace(/\/$/,'');
+const split = path.lastIndexOf('/')+1;
+add($('title'),'span',path.slice(0,split).replaceAll('/',' / '));
+$('title').append(path.slice(split));
+const summary = data.summary || {};
+$('intro').textContent = summary.does || '';
+$('intro').hidden = !summary.does;
+for (const [key,title] of [['surprise','Worth noting'],['risk','Risk'],['next','Next']]) {
+  const text = key === 'next' ? summary.next?.join(' · ') : summary[key];
+  if (!text) continue;
+  const item = add($('foot'),'section');
+  add(item,'h3',title);
+  add(item,'p',text);
+}
+$('foot').hidden = !$('foot').childElementCount;
+$('method').textContent = [data.repo,data.commit,data.method].filter(Boolean).join(' · ');
+$('method').hidden = !$('method').textContent;
+icon($('back'),'back');
+icon($('forward'),'forward');
+icon($('graphView'),'map');
+icon($('fileView'),'files');
+$('fileView').append(' '+data.parts.length);
 
-  $("title").innerHTML = `<code>${esc(D.module)}</code>`;
-  $("modLabel").textContent = D.module.replace(/\/$/, "").split("/").pop() || "Module";
-  $("meta").innerHTML = [D.repo && `<span>${esc(D.repo)}</span>`, D.commit && `<span class="mono">@ ${esc(D.commit)}</span>`, D.method && `<span>${esc(D.method)}</span>`].filter(Boolean).join("");
-
-  const nodes = new Map();
-  const maxLines = Math.max(1, ...D.parts.map((p) => p.lines || 0));
-  $("callers").innerHTML = D.callers.map((c) => `<button class="chip" data-id="${esc(c.id)}"><span class="mono">${esc(c.label)}</span></button>`).join("");
-  $("uses").innerHTML = D.uses.map((u) => `<button class="chip" data-id="${esc(u.id)}"><span class="kind">${esc(u.kind)}</span><span class="mono">${esc(u.label)}</span></button>`).join("");
-  const linked = new Set(D.edges.flatMap((e) => [e.from, e.to]));
-  const isIdle = (p) => !linked.has(p.id) && (p.marks || []).some((m) => m === "dead" || m === "maybe");
-  const idle = D.parts.filter(isIdle);
-  if (idle.length) {
-    $("idle").hidden = false;
-    $("idle").insertAdjacentHTML("beforeend", idle.map((p) => `<button class="part${(p.marks || []).includes("dead") ? " dead" : ""}" data-id="${esc(p.id)}"><span class="file">${esc(p.file)}</span><span class="marks">${(p.marks || []).map(markHtml).join("")}</span></button>`).join(""));
+const weight = n => n.in ?? nodes.get(n.id).incoming.length;
+const first = data.parts.reduce((best,n) => weight(n) > weight(best) ? n : best);
+const trail = [first.id];
+let index = 0;
+const current = () => nodes.get(trail[index]);
+function setView(files) {
+  $('graph').hidden = files;
+  $('files').hidden = !files;
+  $('graphView').setAttribute('aria-pressed',!files);
+  $('fileView').setAttribute('aria-pressed',files);
+  if (files) {
+    renderFiles();
+    $('search').focus({preventScroll:true});
+  } else draw();
+}
+function visit(id) {
+  if (id !== current().id) {
+    trail.splice(index+1,Infinity,id);
+    index++;
   }
-  $("parts").innerHTML = D.parts.filter((p) => !isIdle(p)).map((p) => `
-    <button class="part${(p.marks || []).includes("dead") ? " dead" : ""}" data-id="${esc(p.id)}">
-      <span class="file">${esc(p.file)}</span>
-      <span class="role">${esc(p.role)}</span>
-      <span class="bar"><i style="width:${Math.max(4, Math.round(100 * (p.lines || 0) / maxLines))}%"></i></span>
-      <span class="stats num"><span><b>${esc(p.lines ?? "–")}</b> lines</span><span><b>${esc(p.in ?? 0)}</b> in</span><span><b>${esc(p.churn ?? 0)}</b> commit${p.churn === 1 ? "" : "s"}</span>
-        <span class="marks">${(p.marks || []).map(markHtml).join("")}</span></span>
-    </button>`).join("");
-  D.callers.forEach((c) => nodes.set(c.id, { ...c, type: "caller" }));
-  D.uses.forEach((u) => nodes.set(u.id, { ...u, type: "use" }));
-  D.parts.forEach((p) => nodes.set(p.id, { ...p, type: "part" }));
-  const el = (id) => document.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  renderGraph();
+  $('hub').focus({preventScroll:true});
+  $('hub').scrollIntoView({block:'nearest'});
+}
+$('back').onclick = () => { index--; renderGraph(); };
+$('forward').onclick = () => { index++; renderGraph(); };
+$('fileView').onclick = () => setView(true);
+$('graphView').onclick = () => setView(false);
+$('hub').onclick = () => {
+  const source = $('detail').querySelector('details');
+  if (!source) return setView(true);
+  source.open = !source.open;
+  if (source.open) {
+    source.querySelector('summary').focus({preventScroll:true});
+    source.scrollIntoView({block:'nearest'});
+  }
+};
+document.addEventListener('keydown',e => {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  if (!$('files').hidden) {
+    if (e.target === $('search') && $('search').value) return;
+    setView(false);
+    $('hub').focus();
+  } else if (current().id !== first.id) visit(first.id);
+});
 
-  const svg = $("edges"), mapEl = $("mapEl");
-  function draw() {
-    const box = mapEl.getBoundingClientRect();
-    if (!box.width || getComputedStyle(svg).display === "none") return;
-    svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
-    let out = "";
-    D.edges.forEach((e, i) => {
-      const a = el(e.from), b = el(e.to);
-      if (!a || !b) return;
-      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-      const same = nodes.get(e.from)?.type === "part" && nodes.get(e.to)?.type === "part";
-      let x1 = ra.left + ra.width / 2 - box.left, y1 = ra.bottom - box.top;
-      let x2 = rb.left + rb.width / 2 - box.left, y2 = rb.top - box.top;
-      let d;
-      if (same) {
-        y1 = ra.top + ra.height / 2 - box.top; y2 = rb.top + rb.height / 2 - box.top;
-        x1 = x1 < x2 ? ra.right - box.left : ra.left - box.left; x2 = x1 < x2 ? rb.left - box.left : rb.right - box.left;
-        const lift = Math.min(70, Math.abs(x2 - x1) / 2.5 + 22);
-        d = `M${x1},${y1} C${x1},${y1 - lift} ${x2},${y2 - lift} ${x2},${y2}`;
-      } else {
-        if (y2 < y1) { y1 = ra.top - box.top; y2 = rb.bottom - box.top; }
-        const my = (y1 + y2) / 2;
-        d = `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`;
+function side(key,title,items,expanded=false) {
+  const container = $(key);
+  container.replaceChildren();
+  add(add(container,'h3',title),'span',items.length);
+  if (!items.length) add(container,'p','None shown','empty');
+  for (const {id,n} of (expanded ? items : items.slice(0,6))) {
+    const node = nodes.get(id);
+    const button = add(container,'button',null,'node');
+    button.dataset.id = id;
+    button.title = node.role || node.detail || node.ref || label(node);
+    name(button,node);
+    if (n > 1) add(button,'span','×'+n,'mult');
+    button.onclick = () => visit(id);
+  }
+  if (items.length > 6) {
+    const more = add(container,'button',expanded ? 'Show fewer' : '+ '+(items.length-6)+' more','more');
+    more.onclick = () => {
+      side(key,title,items,!expanded);
+      draw();
+      container.querySelectorAll('button')[6].focus({preventScroll:true});
+    };
+  }
+}
+function renderGraph() {
+  const node = current(), hub = $('hub');
+  $('back').disabled = index === 0;
+  $('forward').disabled = index === trail.length-1;
+  side('incoming','Called by',node.incoming);
+  side('outgoing','Uses',node.outgoing);
+  hub.replaceChildren();
+  hub.dataset.id = node.id;
+  name(hub,node);
+  hub.title = node.code ? 'Toggle source' : 'Choose a different file';
+  icon(hub.firstChild,node.code ? 'call' : 'select','action');
+  if (node.role || node.detail) add(hub,'p',node.role || node.detail);
+  const stats = add(hub,'div',null,'stats');
+  if (node.lines != null) add(stats,'span',node.lines+(node.lines === 1 ? ' line' : ' lines'),'stat');
+  if (node.in != null) add(stats,'span',node.in+(node.in === 1 ? ' ref' : ' refs'),'stat');
+  if (node.churn != null) add(stats,'span',node.churn+(node.churn === 1 ? ' commit' : ' commits'),'stat');
+  if (node.kind) add(stats,'span',node.kind,'stat');
+  for (const key of node.marks || []) mark(stats,key);
+  stats.hidden = !stats.childElementCount;
+  renderDetail(node);
+  setView(false);
+}
+function renderDetail(node) {
+  const detail = $('detail');
+  detail.replaceChildren();
+  if (node.why) {
+    const p = add(detail,'p',node.why);
+    p.prepend(add(p,'strong','Why'));
+  }
+  if (node.note) add(detail,'p',node.note);
+  if (node.ref) add(detail,'code',node.ref,'ref');
+  if (node.symbols?.length) {
+    add(detail,'h2','Symbols');
+    for (const s of node.symbols) {
+      const row = add(detail,'div',null,'symbol');
+      add(row,'code',s.name,'name');
+      if (s.ref) add(row,'span',s.ref,'ref');
+      mark(row,s.mark);
+      if (s.in != null) add(row,'span',s.in+(s.in === 1 ? ' ref' : ' refs'),'mult');
+      if (s.note) add(row,'p',s.note,'ref');
+    }
+  }
+  if (node.code) {
+    const d = add(detail,'details');
+    const toggle = add(d,'summary','View source');
+    d.ontoggle = () => { toggle.textContent = d.open ? 'Hide source' : 'View source'; };
+    const pre = add(d,'pre');
+    String(node.code).trimEnd().split('\n').forEach((line,i) => {
+      add(pre,'span',(node.start ?? 1)+i);
+      pre.append(line+'\n');
+    });
+  }
+  detail.hidden = !detail.childElementCount;
+}
+
+// Only the two open gutters carry edges. On narrow screens a single arrow
+// joins each group to the focused file, keeping wrapped rows unobstructed.
+function draw() {
+  if ($('graph').hidden) return;
+  const svg = $('wires'), hub = $('hub').getBoundingClientRect();
+  svg.replaceChildren();
+  const box = svg.getBoundingClientRect();
+  const compact = matchMedia('(max-width:675px)').matches;
+  for (const key of ['incoming','outgoing']) {
+    const incoming = key === 'incoming', side = $(key);
+    const items = side.querySelectorAll('.node');
+    if (!items.length) continue;
+    if (compact) {
+      const rect = side.getBoundingClientRect();
+      const x = box.width/2, y = (incoming ? rect.bottom : hub.bottom)-box.top+4;
+      const end = (incoming ? hub.top : rect.top)-box.top-5;
+      vector(svg,'path',{d:'M'+x+' '+y+' V'+end+' m-4 -5 4 5 4 -5'});
+      continue;
+    }
+    const x = (incoming ? hub.left : hub.right)-box.left;
+    const y = hub.top+hub.height/2-box.top;
+    for (const button of items) {
+      const r = button.getBoundingClientRect();
+      const u = (incoming ? r.right : r.left)-box.left, v = r.top+r.height/2-box.top;
+      const mid = (x+u)/2;
+      const wire = vector(svg,'path',{d:'M'+x+' '+y+' C'+[mid,y,mid,v,u,v].join(' ')});
+      const dot = vector(svg,'circle',{cx:u,cy:v,r:2.5});
+      function highlight() {
+        const active = button.matches(':hover,:focus-visible');
+        for (const el of [wire,dot]) el.classList.toggle('active',active);
       }
-      const w = (1 + Math.log2(1 + (e.n || 1))).toFixed(2);
-      out += `<path data-e="${i}" d="${d}" stroke-width="${w}" stroke-dasharray="${same ? "4 3" : ""}"/>`;
-      if ((e.n || 1) > 1) out += `<text data-e="${i}" x="${(x1 + x2) / 2 + 4}" y="${(y1 + y2) / 2 - (same ? 18 : 0)}">×${e.n}</text>`;
-    });
-    svg.innerHTML = out;
-    paint();
-  }
-
-  let selected = null;
-  function paint() {
-    document.querySelectorAll(".sel,.lit").forEach((n) => n.classList.remove("sel", "lit"));
-    mapEl.classList.toggle("focus", !!selected);
-    svg.querySelectorAll("[data-e]").forEach((p) => {
-      const e = D.edges[p.dataset.e];
-      const on = selected && (e.from === selected || e.to === selected);
-      p.classList.toggle("lit", !!on);
-      p.classList.toggle("dim", !!selected && !on);
-      if (on) { el(e.from)?.classList.add("lit"); el(e.to)?.classList.add("lit"); }
-    });
-    if (selected) { el(selected)?.classList.add("sel", "lit"); }
-    detail();
-  }
-
-  const label = (id) => { const n = nodes.get(id); return n ? (n.file || n.label) : id; };
-  function detail() {
-    const a = $("detail");
-    if (!selected) {
-      const hot = [...D.parts].filter((p) => p.in > 0).sort((x, y) => (y.in || 0) - (x.in || 0)).slice(0, 5);
-      a.innerHTML = `<h3>Most used</h3><table>${hot.map((p) => `<tr><td><code>${esc(p.file)}</code></td><td class="num">${esc(p.in || 0)} in</td></tr>`).join("")}</table>
-        <p class="hint">Select a part, caller or dependency to see its symbols, edges and line references. Esc clears.</p>`;
-      return;
+      button.onmouseenter = button.onmouseleave = button.onfocus = button.onblur = highlight;
+      highlight();
     }
-    const n = nodes.get(selected);
-    const ins = D.edges.filter((e) => e.to === selected), outs = D.edges.filter((e) => e.from === selected);
-    const list = (es, key) => es.length ? `<ul class="plain">${es.map((e) => `<li><code>${esc(label(e[key]))}</code>${(e.n || 1) > 1 ? ` <span class="num">×${e.n}</span>` : ""}</li>`).join("")}</ul>` : `<p class="hint">none</p>`;
-    let h = `<h2>${esc(n.file || n.label)}</h2>`;
-    if (n.type === "part") {
-      h += `<p>${esc(n.role)}</p><div class="stats num"><span><b>${esc(n.lines ?? "–")}</b> lines</span><span><b>${esc(n.in ?? 0)}</b> in</span><span><b>${esc(n.churn ?? 0)}</b> commit${n.churn === 1 ? "" : "s"}</span><span class="marks">${(n.marks || []).map(markHtml).join("")}</span></div>`;
-      if (n.note) h += `<p>${esc(n.note)}</p>`;
-      if (n.symbols?.length) h += `<div><h3>Symbols</h3><table>${n.symbols.map((s) => `<tr><td><code>${esc(s.name)}</code> ${markHtml(s.mark)}<span class="ref">${esc(s.ref)}</span>${s.note ? `<span class="ref">${esc(s.note)}</span>` : ""}</td><td class="num">${esc(s.in ?? 0)} in</td></tr>`).join("")}</table></div>`;
-    } else {
-      if (n.detail) h += `<p>${esc(n.detail)}</p>`;
-      if (n.ref) h += `<p><code>${esc(n.ref)}</code></p>`;
-    }
-    h += `<div><h3>From</h3>${list(ins, "from")}</div><div><h3>To</h3>${list(outs, "to")}</div>`;
-    a.innerHTML = h;
+    vector(svg,'circle',{cx:x,cy:y,r:3,class:'active'});
   }
-
-  document.addEventListener("click", (ev) => {
-    const b = ev.target.closest("[data-id]");
-    if (b) { selected = selected === b.dataset.id ? null : b.dataset.id; paint(); }
-  });
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && selected) { selected = null; paint(); } });
-
-  const s = D.summary || {};
-  const used = new Set(D.parts.flatMap((p) => [...(p.marks || []), ...(p.symbols || []).map((x) => x.mark)]).filter(Boolean));
-  $("foot").innerHTML = `
-    <div class="line"><span class="k">Does</span><span>${esc(s.does)}</span></div>
-    <div class="line"><span class="k">Surprise</span><span>${esc(s.surprise)}</span></div>
-    <div class="line"><span class="k">Risk</span><span>${esc(s.risk)}</span></div>
-    ${s.next?.length ? `<div class="next"><span class="k">Next</span>${s.next.map((x) => `<code>${esc(x)}</code>`).join("<span>·</span>")}</div>` : ""}
-    ${used.size ? `<div class="legend">${[...used].filter((m) => MARK[m]).map((m) => `<span>${markHtml(m)} ${MARK[m][2]}</span>`).join("")}</div>` : ""}`;
-
-  new ResizeObserver(draw).observe(mapEl);
-  if (document.fonts?.ready) document.fonts.ready.then(draw);
-  paint();
-  draw();
-})();
+}
+let sortKey = 'in', descending = true;
+function renderFiles() {
+  const out = $('results');
+  out.replaceChildren();
+  const query = $('search').value.trim().toLowerCase();
+  const matches = Array.from(nodes.values()).filter(n =>
+    [label(n),n.role,n.detail,n.ref,...(n.symbols || []).map(s => s.name)].join(' ').toLowerCase().includes(query));
+  if (!matches.length) add(out,'p','No matches','group');
+  for (const [group,title] of [['file','Files'],['caller','Callers'],['use','Dependencies']]) {
+    const list = matches.filter(n => n.group === group);
+    if (!list.length) continue;
+    const section = add(out,'section',null,'group');
+    if (group === 'file') {
+      const header = add(section,'div',null,'row head');
+      for (const [key,text] of [['file',title],['lines','Lines'],['in','Refs'],['churn','Commits']]) {
+        const sorted = key === sortKey;
+        const button = add(header,'button',text+(sorted ? descending ? ' ↓' : ' ↑' : ''),sorted ? 'sorted' : '');
+        button.onclick = () => {
+          descending = sorted ? !descending : key !== 'file';
+          sortKey = key;
+          renderFiles();
+          out.querySelector('.sorted').focus({preventScroll:true});
+        };
+      }
+      list.sort((a,b) => {
+        if (a[sortKey] == null || b[sortKey] == null) return Number(a[sortKey] == null)-Number(b[sortKey] == null);
+        const order = sortKey === 'file' ? a.file.localeCompare(b.file) : a[sortKey]-b[sortKey];
+        return descending ? -order : order;
+      });
+    } else add(section,'h3',title,'caption');
+    for (const n of list) {
+      const row = add(section,'button',null,group === 'file' ? 'row' : 'row other');
+      const cell = add(row,'span');
+      name(cell,n);
+      if (n.role || n.detail) add(cell,'small',n.role || n.detail);
+      for (const key of n.marks || []) mark(cell,key);
+      if (group === 'file') for (const key of ['lines','in','churn']) add(row,'span',n[key] ?? '–');
+      if (n === current()) row.setAttribute('aria-current','true');
+      row.onclick = () => visit(n.id);
+    }
+  }
+}
+$('search').oninput = renderFiles;
+renderGraph();
+new ResizeObserver(draw).observe($('board'));
 </script>
+</body>
+</html>

@@ -107,6 +107,11 @@ relationship to see its optional `why`, `ref` and expandable `code`.
 For a C4 walkthrough, put a child diagram in a box’s `inside` field and
 name each `level`. IDs and links are local to each view.
 
+In a module map, select a caller or dependency to center it. **Files**
+searches paths and symbols, including files with no connections. A part
+can include `why`, `ref` and `code` with an optional first line `start`.
+Select the center file to see its source when available.
+
 The save command prepares local storage, adds the extension and refuses
 overwrites. With a matching Deck server running it returns a direct link.
 Otherwise it prints the local path. Use `--commit HEAD` only if the content

@@ -106,6 +106,19 @@ class ArtifactCommandTest(CliBase):
         root["columns"][1][0]["id"] = "api"
         self.vr("artifact", "diagram", "duplicate", "--wt", self.wt, stdin=json.dumps(root), rc=1)
 
+    def test_map_with_source_and_no_external_connections(self):
+        from vr.artifacts import artifacts
+        part = {"id": "a", "file": "a.py", "start": 12, "code": "print('</script>')"}
+        data = {"title": "Local", "module": "app", "parts": [part]}
+        self.vr("artifact", "map", "local", "--wt", self.wt, stdin=json.dumps(data))
+        page = artifacts(self.wt, "local.html")["text"]
+        self.assertIn(r"print('\u003c/script>')", page)
+        part["start"] = -1
+        self.vr("artifact", "map", "bad", "--wt", self.wt, stdin=json.dumps(data), rc=1)
+        part["start"] = 12
+        data["edges"] = [{"from": "a", "to": "missing"}]
+        self.vr("artifact", "map", "bad", "--wt", self.wt, stdin=json.dumps(data), rc=1)
+
     def test_do_not_replace_files_or_follow_links(self):
         from vr.artifacts import artifacts
         self.vr("artifact", "contract", "doc.md", "--wt", self.wt, stdin="# First")

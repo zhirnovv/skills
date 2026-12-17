@@ -112,15 +112,20 @@ The attempt check runs before the retryable status check. Even a 429 moves into 
         lines = git("show", f"{sha}:{path}").splitlines()
         line = next(i for i, s in enumerate(lines, 1) if s.startswith(f"def {symbol}("))
         parts.append({"id": ident, "file": ident + ".py", "lines": len(lines), "role": role,
+                      "code": "\n".join(lines),
                       "in": count, "churn": int(git("rev-list", "--count", sha, "--", path)),
                       "symbols": [{"name": symbol, "ref": f"{path}:{line}", "in": count}]})
+    parts[0]["why"] = "Sending before the write transaction keeps slow network calls from blocking checkout."
+    change = git("log", "-1", "--format=%h", "--fixed-strings",
+                 "--grep=Dispatch each event outside the write transaction", sha)
+    parts[0]["ref"] = f"Git note · {change}"
     links = [(c["id"], "dispatch", c["n"]) for c in callers]
     links += [("dispatch", part["id"], 1) for part in parts[1:]]
     links += [(p, "sqlite", 1) for p in ("batch", "receipts", "recovery/park", "retry")]
     links.append(("dispatch", "send", 1))
     save("delivery-map.html", {
         "title": "Delivery architecture",
-        "module": "relay/dispatch", "repo": "Relay", "method": "Incoming calls shown · commits through this snapshot",
+        "module": "relay/dispatch", "repo": "Relay", "method": "Refs count incoming calls shown here · commits through this snapshot",
         "parts": parts, "callers": callers,
         "uses": [{"id": "sqlite", "kind": "db", "label": "SQLite", "detail": "Outbox, receipts, failures and quarantine."},
                  {"id": "send", "kind": "call", "label": "send", "ref": "relay/dispatch.py:11"}],

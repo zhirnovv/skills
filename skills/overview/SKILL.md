@@ -27,5 +27,7 @@ Context, Containers, Components or Code as appropriate. Stop when the
 reader can answer the question. Include only the relevant source excerpt.
 
 For file-level exploration, use `vr artifact map`. Show callers, parts
-and effects. The optional `scripts/overview-facts PATH` measures text
-matches and churn. Distinguish hits from verified callers.
+and effects. A file can include a short `code` excerpt and its `start`
+line, or a `why` with a supporting `ref`. The optional
+`scripts/overview-facts PATH` measures text matches and churn.
+Distinguish hits from verified callers.
