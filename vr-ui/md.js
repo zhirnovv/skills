@@ -163,7 +163,7 @@ function render(parent, t) {
 // link in a link). One left-to-right scan builds the tokens; code spans,
 // escapes and links are settled as they are met (they bind tighter than
 // emphasis), then emphasis pairs up the delimiter runs.
-function inline(parent, text, links = true) {
+function inline(parent, text, links = true, localLink) {
   const head = { next: null };
   let tail = head;
   const delims = [];
@@ -218,9 +218,9 @@ function inline(parent, text, links = true) {
     if (links && ch === '[') {
       if (close < i) close = text.indexOf(']', i);
       const m = link(text, i, close);
-      if (m && safeHref(m.url)) {
+      const a = m && (safeHref(m.url) ? anchor(null, m.url) : localLink?.(m.url));
+      if (a) {
         flush();
-        const a = anchor(null, m.url);
         inline(a, m.text, false);
         push({ node: a });
         i += m.length;
@@ -257,7 +257,7 @@ function inline(parent, text, links = true) {
 // reads as prose. A line ending in two spaces or a backslash is a hard
 // break, and so is every line of a table or a quote (no syntax for those
 // here: they keep their lines).
-function paragraph(lines) {
+function paragraph(lines, localLink) {
   const p = el('p');
   const kept = (ln) => ln != null && /^\s*[|>]/.test(ln);
   let run = [];
@@ -266,12 +266,12 @@ function paragraph(lines) {
     run.push(tail ? ln.slice(0, -tail[1].length) : ln.trim());
     if (k === lines.length - 1) return;
     if (tail || kept(ln) || kept(lines[k + 1])) {
-      inline(p, run.join('\n'));
+      inline(p, run.join('\n'), true, localLink);
       run = [];
       p.appendChild(document.createElement('br'));
     }
   });
-  inline(p, run.join('\n'));
+  inline(p, run.join('\n'), true, localLink);
   return p;
 }
 
@@ -284,7 +284,7 @@ const indentOf = (ln) => /^ */.exec(ln.replace(/\t/g, '    '))[0].length;
 // top level, closing the lists it leaves. A blank line ends a paragraph
 // but not a list: the next item, or text indented under the item, carries
 // on in it.
-export function renderMarkdown(src, { tables = false } = {}) {
+export function renderMarkdown(src, { tables = false, localLink } = {}) {
   const frag = document.createDocumentFragment();
   const lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
   const stack = []; // open lists, outermost first: {node, ordered, indent, content, li}
@@ -292,7 +292,7 @@ export function renderMarkdown(src, { tables = false } = {}) {
   let blank = false; // the last line was blank
   const top = () => stack[stack.length - 1];
   const flushPara = () => {
-    if (para) para.host.appendChild(paragraph(para.lines));
+    if (para) para.host.appendChild(paragraph(para.lines, localLink));
     para = null;
   };
   // Close the lists the indent doesn't reach; returns where a block goes.
@@ -342,7 +342,7 @@ export function renderMarkdown(src, { tables = false } = {}) {
         const tr = el('tr');
         for (const cell of line.trim().slice(1).replace(/\|$/, '').split('|')) {
           const td = el(tag);
-          inline(td, cell.trim());
+          inline(td, cell.trim(), true, localLink);
           tr.appendChild(td);
         }
         table.appendChild(tr);
@@ -367,7 +367,7 @@ export function renderMarkdown(src, { tables = false } = {}) {
     if (hm) {
       flushPara();
       const hd = el(`h${Math.min(hm[1].length + 3, 6)}`, `md-h md-h${hm[1].length}`);
-      inline(hd, hm[2] || '');
+      inline(hd, hm[2] || '', true, localLink);
       settle(ind).appendChild(hd);
       continue;
     }
@@ -396,7 +396,7 @@ export function renderMarkdown(src, { tables = false } = {}) {
       }
       list.content = ind + lm[2].length + (lm[0].length - lm[1].length - lm[2].length - lm[3].length);
       list.li = el('li');
-      inline(list.li, lm[3]);
+      inline(list.li, lm[3], true, localLink);
       list.node.appendChild(list.li);
       continue;
     }
@@ -409,7 +409,7 @@ export function renderMarkdown(src, { tables = false } = {}) {
     // paragraph, in the item when indented to its content.
     if (stack.length && !wasBlank) {
       top().li.appendChild(document.createTextNode(' '));
-      inline(top().li, ln.trim());
+      inline(top().li, ln.trim(), true, localLink);
       continue;
     }
     para = { host: settle(ind), lines: [ln] };

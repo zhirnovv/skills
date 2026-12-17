@@ -22,6 +22,11 @@ needs several pieces, aim for a screen each. Put them in reading order
 by editing `project/materials/.order`, one exact filename per line.
 Preserve unrelated entries. Skip the file for standalone findings.
 
+Link directly to a useful sibling with `[why](checkout-budget.md)`.
+Diagram nodes, arrows and module files can carry `href` with that filename
+and an optional `linkText`. Deck finds backlinks automatically. Link only
+where the reader has a reason to follow.
+
 Keep filenames stable when updating a fragment. Edit just that file.
 New and edited items return to the reader's Inbox automatically.
 

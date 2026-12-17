@@ -390,8 +390,8 @@ VR locally excludes `/project/reviews/` when creating the threads directory unle
 
 | Route | Payload / response |
 |---|---|
-| `GET /api/artifacts?wt=` | `{items}` in reading order. An ignored regular project/materials/.order file lists filenames, one per line, first occurrence wins. Unlisted items follow by descending mtime. Items have name, kind (md or html), title, modified (epoch milliseconds), revision (mtime in nanoseconds as a string) and optional commit. A recognized opening `<!-- deck-kind: KIND -->` after the optional commit supplies category and label. Only ignored local top-level .md and .html files in project/materials up to 4 MiB. |
-| `GET /api/artifacts?wt=&name=` | Item plus `text` in JSON. Excludes optional leading commit and kind comments. Invalid names return 400, unavailable files 404. |
+| `GET /api/artifacts?wt=` | `{items}` in reading order. An ignored regular project/materials/.order file lists filenames, one per line, first occurrence wins. Unlisted items follow by descending mtime. Items have name, kind (md or html), title, modified (epoch milliseconds), revision (mtime in nanoseconds as a string) and optional commit. A recognized opening `<!-- deck-kind: KIND -->` after the optional commit supplies category and label. Optional `links` lists deduplicated outgoing filenames that also appear in this listing. Only ignored local top-level .md and .html files in project/materials up to 4 MiB. |
+| `GET /api/artifacts?wt=&name=` | Item plus `text` in JSON. The derived `links` field is exclusive to the listing. Excludes optional leading commit and kind comments. Invalid names return 400, unavailable files 404. |
 | `GET /api/context?wt=` | `{wt, text}` reads the selected worktree's context file without initialization. |
 | `GET /api/worktrees` | `{repo, home, baseRef, worktrees: [{path, name, branch, head, detached, key, exists}]}`; `home` is the worktree `vr open` started the server for, or null (unset, gone) |
 | `GET /api/refs?wt=` | `{wt, default, baseRef, refs}`: `default` the base without `baseRef`, `refs` = `gitx.branch_refs` (the page's base suggestions) |
@@ -587,12 +587,16 @@ bus (`on`/`emit`).
 
 - `artifacts.js` and `artifacts.css` provide the context popover and
   Deck reader. The URL fragment `#artifact=NAME` opens a modal over the
-  current review. Switching documents replaces that history entry.
+  current review. Following a document link pushes a history entry.
+  Moving along the reading sequence replaces the current entry.
   Inbox marks are local to the browser and worktree, keyed by filename
   and revision. The reader refreshes the list without replacing open content.
   HTML uses sandboxed srcdoc with only allow-scripts. A private message
-  channel forwards reader shortcuts and diagram navigation keys. Markdown uses
-  `renderMarkdown(text, {tables: true})` to add simple pipe tables.
+  channel forwards reader shortcuts, diagram navigation keys and clicks on
+  declared sibling references. The reader accepts only local destinations
+  indexed for this document. Markdown uses `renderMarkdown(text, {tables:
+  true, localLink})`. Comment and context rendering keep their original
+  URL policy.
 - `app.js`: entry point. `wire()` (DOM listeners), `main()` (drops the
   legacy `vr:viewed-at:*` keys: `state.dropLegacyViewedAt`), `window.vr`.
   The focus refresh reloads the diff only for `state.liveView()`.

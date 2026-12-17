@@ -1,7 +1,7 @@
 // Context and artifacts belong to the selected worktree. Open a reader over
 // the existing review so no navigation or draft state needs re-creating.
 import { $, h, icon, put, copyText, editable } from './dom.js';
-import { kind, visible, neighbors, done } from './inbox.js';
+import { kind, visible, neighbors, done, sibling, connections } from './inbox.js';
 import { S, on, store } from './state.js';
 import { get } from './api.js';
 import { renderMarkdown } from './md.js';
@@ -19,6 +19,58 @@ function pick(name) {
     history.replaceState(history.state, '', ref(name));
   }
   syncReader();
+}
+
+// Following a citation adds a browser history entry. J/K still move in place.
+function follow(name) {
+  if (!items.some(item => item.name === name) || name === fromUrl()) return;
+  if (!sequence().some(item => item.name === name)) {
+    options = fresh();
+    options.inbox = false;
+  }
+  const depth = (history.state?.depth || 0) + 1;
+  history.pushState({reader: !!history.state?.reader, depth}, '', ref(name));
+  syncReader();
+}
+
+function citation(name, title) {
+  return h('a', { 'data-doc':name, onclick(e) {
+    if (!e.currentTarget.hasAttribute('href') || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    follow(name);
+  } }, title);
+}
+
+function localLink(url) {
+  const name = sibling(url);
+  return name && citation(name);
+}
+
+function updateLinks() {
+  const name = fromUrl();
+  const {related, incoming, count} = connections(items, name);
+  const button = $('#doc-links'), panel = $('#doc-connections');
+  button.hidden = !count;
+  button.querySelector('span').textContent = 'Links ' + count;
+  if (!count) panel.hidePopover();
+  function group(label, docs) {
+    if (!docs.length) return null;
+    return h('section', {}, h('h3', {}, label), ...docs.map(item => citation(item.name, item.title)));
+  }
+  put(panel, group('Related', related), group('Referenced by', incoming));
+  const article = $('#reader-body article');
+  if (article) put(article.querySelector('.doc-references'), group('Referenced by', incoming));
+  const names = new Set(items.map(item => item.name));
+  for (const a of document.querySelectorAll('#reader a[data-doc]')) {
+    const target = a.dataset.doc;
+    if (target !== name && names.has(target)) {
+      a.setAttribute('href', ref(target));
+      a.title = target;
+    } else {
+      a.removeAttribute('href');
+      a.title = target === name ? 'This artifact' : 'Artifact unavailable';
+    }
+  }
 }
 
 // Reader commands stay local to the dialog, independent of diff bindings.
@@ -112,6 +164,7 @@ function steps(shown) {
 }
 
 function refreshList() {
+  updateLinks();
   showList($('#reader-list'), items, options, fromUrl());
   doneButton();
 }
@@ -186,7 +239,27 @@ function frameKeys(bindings) {
       if (!e.repeat || ['next','prev'].includes(bindings[e.key])) send(e.key);
     }
   });
+  let followed;
+  addEventListener('click', e => {
+    const link = e.target.closest('a[data-artifact]');
+    if (!link) return;
+    e.preventDefault();
+    if (e.isTrusted) {
+      followed = link;
+      send({artifact:link.getAttribute('href')});
+    }
+  }, true);
   port1.onmessage = ({data}) => {
+    if (data === null) {
+      if (followed?.isConnected) {
+        const notice = document.createElement('small');
+        notice.textContent = 'Artifact unavailable';
+        notice.setAttribute('role', 'status');
+        followed.after(notice);
+        setTimeout(() => notice.remove(), 2400);
+      }
+      return;
+    }
     window.focus();
     document.dispatchEvent(new KeyboardEvent('keydown',{key:data,cancelable:true}));
   };
@@ -212,8 +285,10 @@ function shortcut(key) {
     case 'focus': $('#doc-focus').click(); break;
     case 'find': find(); break;
     case 'back':
-      if ($('#reader').classList.contains('browsing')) $('#reader').classList.remove('browsing');
+      if ($('#doc-connections').matches(':popover-open')) $('#doc-connections').hidePopover();
+      else if ($('#reader').classList.contains('browsing')) $('#reader').classList.remove('browsing');
       else if ($('#reader').classList.contains('focused')) focusMode(false);
+      else if (history.state?.depth) history.back();
       else back();
       break;
     default: return false;
@@ -249,7 +324,7 @@ function hide() {
 }
 
 function back() {
-  if (history.state?.reader) history.back();
+  if (history.state?.reader) history.go(-1 - (history.state.depth || 0));
   else {
     history.replaceState(null, '', location.search || '/');
     hide();
@@ -262,6 +337,8 @@ export async function syncReader() {
     if (dialog.open) hide();
     return;
   }
+  $('#doc-connections').hidePopover();
+  $('#doc-links').hidden = true;
   const opening = !dialog.open;
   const body = $('#reader-body');
   keys?.close();
@@ -293,10 +370,10 @@ export async function syncReader() {
     $('#reader-commit').textContent = doc.commit?.slice(0, 7) || '';
     $('#reader-commit').title = doc.commit || '';
     put(body, doc.kind === 'html' ? frame(doc)
-      : h('article', { class: 'md' }, renderMarkdown(doc.text, { tables: true })));
+      : h('article', { class: 'md' }, renderMarkdown(doc.text, { tables: true, localLink }), h('div', {class:'doc-references'})));
     body.scrollTop = 0;
     await listing;
-    if (current() && doc === reading) doneButton();
+    if (current() && doc === reading) { doneButton(); updateLinks(); }
   } catch (e) {
     if (current() && !e.quiet) put(body, h('p', { class: 'doc-status' }, e.message));
   }
@@ -363,7 +440,11 @@ export function initContext() {
     if (!frame || keys || e.source !== frame.contentWindow || e.data !== 'deck-keys' || !e.ports.length) return;
     keys = e.ports[0];
     keys.onmessage = event => {
-      if (dialog.open && frame.isConnected && event.target === keys) shortcut(event.data);
+      if (!dialog.open || !frame.isConnected || event.target !== keys) return;
+      if (typeof event.data === 'string') return shortcut(event.data);
+      const name = sibling(event.data?.artifact);
+      if (name && items.find(item => item.name === reading?.name)?.links?.includes(name)) follow(name);
+      else keys.postMessage(null);
     };
   });
   dialog.oncancel = e => { e.preventDefault(); shortcut('Escape'); };

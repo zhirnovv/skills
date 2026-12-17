@@ -136,6 +136,8 @@ footer p { text-wrap:pretty }
   .row .name span { overflow-wrap:anywhere }
 }
 @media(prefers-reduced-motion:reduce) { button { transition:none } }
+.artifact-ref { display:block; width:fit-content; margin-top:9px; font:550 13px/1.5 system-ui,sans-serif; text-decoration:none; color:var(--accent) }
+.artifact-ref:hover { text-decoration:underline }
 </style>
 <body>
 <main>
@@ -407,6 +409,15 @@ function renderGraph() {
   renderDetail(node);
   setView(false);
 }
+function reference(parent,item) {
+  if (typeof item.href !== 'string') return;
+  const file = item.href.replace(/^\.\//,'');
+  if (!/^[^.][^/]*\.(md|html)$/i.test(file) || /[/\\:?#\x00-\x1f]/.test(file)) return;
+  const label = item.linkText || file.replace(/\.\w+$/,'').replace(/[-_]/g,' ');
+  const a = add(parent,'a',label+' →','artifact-ref');
+  a.dataset.artifact = '';
+  a.setAttribute('href','./'+file);
+}
 function renderDetail(node) {
   const detail = $('detail');
   detail.replaceChildren();
@@ -416,6 +427,7 @@ function renderDetail(node) {
   }
   if (node.note) add(detail,'p',node.note);
   if (node.ref) add(detail,'code',node.ref,'ref');
+  reference(detail,node);
   if (node.symbols?.length) {
     add(detail,'h2','Symbols');
     for (const s of node.symbols) {

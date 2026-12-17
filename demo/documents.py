@@ -115,6 +115,8 @@ The attempt check runs before the retryable status check. Even a 429 moves into 
                       "code": "\n".join(lines),
                       "in": count, "churn": int(git("rev-list", "--count", sha, "--", path)),
                       "symbols": [{"name": symbol, "ref": f"{path}:{line}", "in": count}]})
+    parts[0].update(href="dispatch.html", linkText="Read the dispatcher line by line")
+    parts[3].update(href="retry-budget.md", linkText="Why a 429 can go to quarantine")
     parts[0]["why"] = "Sending before the write transaction keeps slow network calls from blocking checkout."
     change = git("log", "-1", "--format=%h", "--fixed-strings",
                  "--grep=Dispatch each event outside the write transaction", sha)
@@ -212,15 +214,17 @@ Checkout had a **50 ms** budget. Waiting for reporting pushed replay latency to 
 
 Support could live with a delay if an order event survived a crash. Checkout now writes the order and its event together. The worker can send it later.
 
+Follow the handoff in the [delivery map](delivery-map.html) or step through [the dispatcher](dispatch.html).
+
 See the Git note on *Stop calling reporting from inside checkout* and `relay/checkout.py:4–8`.
 """)
     save("retry-budget.md", """# Why a 429 can still end up in quarantine
 
 A rate limit usually clears, so Relay retries a 429. But the eighth failed attempt exhausts the budget before the worker checks the HTTP status.
 
-The event keeps its ID in quarantine. Support can replay it once the partner recovers.
+The event keeps its ID in quarantine. Support can [replay it](replay-flow.html) once the partner recovers.
 
-See `relay/recovery/policy.py:5–10`.
+Compare [three failure cases](failure-paths.html) at `relay/recovery/policy.py:5–10`.
 """)
     save(".order", """architecture.html
 checkout-budget.md
@@ -270,7 +274,8 @@ def seed_architecture(wt, sha):
              {"id": "retry", "label": "retry()", "type": "Function", **source("retry", 1, 10)}]
         ],
         "links": [
-            {"from": "drain", "to": "policy", "label": "Check failure", **source("dispatch", 13, 18)},
+            {"from": "drain", "to": "policy", "label": "Check failure",
+             "href": "retry-budget.md", "linkText": "Why retries stop", **source("dispatch", 13, 18)},
             {"from": "policy", "to": "park", "label": "True",
              "why": "The dispatcher parks this event and can continue with the next order.", "ref": park},
             {"from": "policy", "to": "retry", "label": "False",
@@ -283,6 +288,7 @@ def seed_architecture(wt, sha):
         "columns": [
             [{"id": "read", "label": "Batch reader", "type": "Component", **source("batch", 1, 8)}],
             [{"id": "send", "label": "Dispatcher", "type": "Component", "inside": code,
+              "href": "delivery-map.html", "linkText": "Explore the delivery files",
               "why": "The pilot spent 62% of worker time retrying invalid payloads. The dispatcher now separates temporary failures from those that need intervention.",
               "ref": park}],
             [{"id": "receipt", "label": "Receipt writer", "type": "Component", **source("receipts", 1, 6)},
@@ -322,6 +328,7 @@ def seed_architecture(wt, sha):
             [{"id": "user", "label": "Customer", "type": "Person", "external": True,
               "description": "Places an order.", **source("checkout", 4, 8)}],
             [{"id": "relay", "label": "Relay", "type": "Software system", "inside": containers,
+              "href": "checkout-budget.md", "linkText": "Why reporting moved out of checkout",
               "description": "Saves and delivers events.",
               "why": "Waiting for reporting pushed checkout to 86 ms p95 in replay, above the 50 ms budget. Support accepted a delay as long as the event survives a crash.",
               "ref": checkout}],
@@ -339,6 +346,7 @@ def seed_architecture(wt, sha):
         "columns": [
             [{"id": "park", "label": "Quarantine", "type": "Table", **source("recovery/park", 1, 8)}],
             [{"id": "replay", "label": "replay()", "type": "Function",
+              "href": "replay-rationale.md", "linkText": "Why quarantine keeps the event ID",
               "why": "An order can produce several events. Keeping the original event ID lets the recipient recognize a repeated delivery of this particular event.",
               **source("recovery/replay", 1, 12)}],
             [{"id": "queue", "label": "Outbox", "type": "Table", **source("batch", 1, 8)}]

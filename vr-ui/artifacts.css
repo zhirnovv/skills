@@ -93,3 +93,26 @@ html:has(#reader[open]) { overflow: hidden; }
   #reader header { padding-inline: 4px 8px; }
   #copy-artifact span { display: none; }
 }
+
+#doc-connections {
+  position: fixed; inset: auto 0 calc(50px + env(safe-area-inset-bottom)) 296px; margin: 0 auto;
+  max-height: 55dvh; width: min(355px, 92vw); overflow: auto; padding: 14px;
+  background: var(--bg-raised); color: var(--fg); border: 1px solid var(--border);
+  box-shadow: 0 8px 36px #10183820; border-radius: 12px;
+}
+#reader.focused #doc-connections { left: 0; }
+#reader-steps #doc-links { gap: 5px; }
+#reader:has(#doc-connections:popover-open) #doc-links { color: var(--accent); }
+.doc-references:not(:empty) { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border-muted); }
+#doc-connections section + section { margin-top: 15px; }
+#doc-connections h3, .doc-references h3 { margin: 0 0 6px; font: 600 12px/1.5 var(--sans); color: var(--fg-muted); }
+#doc-connections h3 { padding-inline: 8px; }
+#doc-connections a, #reader-body .doc-references a { display: block; width: fit-content; padding-block: 5px; font: 14px/1.5 var(--sans); text-decoration: none; color: var(--accent); overflow-wrap: anywhere; }
+#doc-connections a { padding-inline: 8px; border-radius: 6px; color: var(--fg); }
+#doc-connections a:hover { background: var(--bg-muted); color: var(--accent); }
+#reader-body .doc-references a:hover { text-decoration: underline; }
+#reader-body a[data-doc]:not([href]) { color: inherit; text-decoration: none; }
+@media (max-width: 840px) {
+  #doc-connections { left: 0; }
+  #doc-links span { display: none; }
+}

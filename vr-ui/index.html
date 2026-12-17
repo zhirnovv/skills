@@ -133,10 +133,12 @@
   <div id="reader-steps">
     <button id="doc-prev" title="Previous artifact"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg><span></span></button>
     <div><span id="doc-position"></span>
+      <button id="doc-links" hidden popovertarget="doc-connections" aria-label="Artifact links"><svg class="glyph" aria-hidden="true"><use href="#i-link"/></svg><span></span></button>
       <button id="doc-focus" title="Toggle focus mode" aria-label="Focus mode" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#i-pane"/></svg></button>
     </div>
     <button id="doc-next" title="Next artifact"><span></span><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
   </div>
+  <div popover id="doc-connections" aria-label="Artifact links"></div>
 </dialog>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>

@@ -101,6 +101,20 @@ Removing the actual local file discards the fragment.
 | ← / → | Move between levels or through module map history |
 | Esc | Step back or exit the reader |
 
+### Following a decision
+
+Write `[delivery map](delivery-map.html)` in a Markdown artifact. On a
+diagram node, arrow or module map entry, add `"href": "checkout-budget.md"`
+and optionally `"linkText": "Why reporting moved out of checkout"`.
+Use a filename in the same worktree’s materials folder. Encode spaces
+as `%20` and literal number signs as `%23`.
+
+**Links** in the footer shows destinations and **Referenced by**. Notes
+also show backlinks below the text. Deck derives them from the files on
+each refresh, including items marked Done. Removing a target removes its
+backlinks. Use browser Back or Esc to return from a link. J and K still
+step through the reading order.
+
 ### Starter kinds
 
 | Kind | Skill | Input | Use it for |

@@ -3,9 +3,12 @@ import html
 import os
 import re
 import stat
+from collections import OrderedDict
+from threading import Lock
 from contextlib import ExitStack, contextmanager
 
 from vr import gitx, store
+from vr.artifact_links import targets
 from vr.context import context
 from vr.templates import KINDS
 
@@ -43,6 +46,29 @@ def _ignored(wt, names):
     return {p[len(PREFIX):] for p in found.split("\0") if p.startswith(PREFIX)}
 
 
+# Listing runs on every Inbox refresh. Cache just filenames by file identity,
+# never the document body or whether another file is visible to a worktree.
+_references = OrderedDict()
+_ref_lock = Lock()
+
+
+def _links(file, info, head, kind):
+    if kind not in ("md", "map", "diagram"):
+        return ()
+    key = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size, kind)
+    with _ref_lock:
+        if key in _references:
+            _references.move_to_end(key)
+            return _references[key]
+    raw = head + file.read(MAX_SIZE + 1 - len(head))
+    links = targets(raw.decode("utf-8-sig", "replace"), kind) if len(raw) <= MAX_SIZE and b"\0" not in raw else ()
+    with _ref_lock:
+        _references[key] = links
+        if len(_references) > 512:
+            _references.popitem(last=False)
+    return links
+
+
 def _contents(fd, name, full):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     with ExitStack() as stack:
@@ -53,16 +79,22 @@ def _contents(fd, name, full):
             return None
         with os.fdopen(handle, "rb", closefd=False) as f:
             raw = f.read(MAX_SIZE + 1 if full else 4096)
-    if len(raw) > MAX_SIZE or b"\0" in raw:
-        return None
-    return raw.decode("utf-8-sig", "replace"), info
+            if len(raw) > MAX_SIZE or b"\0" in raw:
+                return None
+            text = raw.decode("utf-8-sig", "replace")
+            links = ()
+            if not full:
+                category = CATEGORY.match(COMMIT.sub("", text, count=1))
+                kind = "md" if name.lower().endswith(".md") else category and category[1]
+                links = _links(f, info, raw, kind)
+            return text, info, links
 
 
 def _read(fd, name, full):
     result = _contents(fd, name, full)
     if not result:
         return None
-    text, info = result
+    text, info, links = result
     ref = COMMIT.match(text)
     if ref:
         text = text[ref.end():]
@@ -77,6 +109,8 @@ def _read(fd, name, full):
                  revision=str(info.st_mtime_ns), modified=int(info.st_mtime * 1000), commit=ref[1] if ref else None)
     if template:
         entry.update(category=category[1], label=template.label)
+    if links:
+        entry["links"] = links
     if full:
         entry["text"] = text
     return entry
@@ -113,6 +147,11 @@ def artifacts(wt, name=None):
         raise store.StoreError("Cannot read local project/materials/") from e
     if name:
         raise FileNotFoundError("Artifact unavailable. Use an ignored local .md or .html file up to 4 MiB.")
+    available = {item["name"] for item in items}
+    for item in items:
+        links = [n for n in item.pop("links", ()) if n in available and n != item["name"]]
+        if links:
+            item["links"] = links
     return sorted(items, key=lambda a: (order.get(a["name"], len(order)), -a["modified"], a["name"]))
 
 

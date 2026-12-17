@@ -91,6 +91,55 @@ class ArtifactTest(unittest.TestCase):
         (self.folder / "start.md").unlink()
         self.assertEqual(names(), original[:-1])
 
+    def test_links_are_derived_from_visible_siblings_and_refresh_on_edit(self):
+        context(self.wt, init=True)
+        one = self.folder / "one.md"
+        two = self.folder / "two #1.html"
+        two.write_text("<title>Two</title>")
+        other = self.folder / "other.md"
+        other.write_text("# Other")
+        (self.folder / "indirect.md").symlink_to(other)
+        one.write_text("# One\n" + "x" * 5000 + """
+[actual](./two%20%231.html) and [duplicate](two%20%231.html)
+[self](one.md) [missing](missing.md) [link](indirect.md)
+[external](https://example.org/other.md) [escape](../other.md)
+[encoded](..%2Fother.md) [invalid](%FF.md)
+`[example](other.md)` and \\[escaped](other.md)
+~~~md
+[example](other.md)
+~~~
+""")
+
+        def links():
+            item = next(i for i in artifacts(self.wt) if i["name"] == one.name)
+            return item.get("links", [])
+
+        self.assertEqual(links(), [two.name])
+        two.unlink()
+        self.assertEqual(links(), [])
+        two.write_text("Restored")
+        self.assertEqual(links(), [two.name])
+        one.write_text("[new](other.md)")
+        self.assertEqual(links(), [other.name])
+
+    def test_nested_diagram_and_module_references(self):
+        from vr.templates import render
+        context(self.wt, init=True)
+        for name in ("why.md", "trace.html", "unused.md"):
+            (self.folder / name).write_text("Test")
+        sub = {"title": "Zoom", "columns": [[{"id": "a"}], [{"id": "b"}]],
+               "links": [{"from": "a", "to": "b", "label": "Reads", "href": "./trace.html"}]}
+        diagram = {"title": "Root", "columns": [[{"id": "app", "inside": sub, "href": "why.md",
+                                                  "code": "[ignore](unused.md)"}]]}
+        (self.folder / "app.html").write_text(render("diagram", diagram))
+        module = {"title": "Map", "module": "src",
+                  "parts": [{"id": "a", "file": "a.py", "href": "why.md"}]}
+        (self.folder / "map.html").write_text(render("map", module))
+        (self.folder / "broken.html").write_text(
+            '<!-- deck-kind: diagram --><script type="application/json" id="diagram">{"href":</script>')
+        self.assertEqual({i["name"]: i["links"] for i in artifacts(self.wt) if "links" in i},
+                         {"app.html": ["why.md", "trace.html"], "map.html": ["why.md"]})
+
     def test_reject_symlink_root(self):
         context(self.wt, init=True)
         self.folder.rmdir()

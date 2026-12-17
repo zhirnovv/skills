@@ -14,3 +14,23 @@ export function neighbors(items, name) {
   const index = items.findIndex(item => item.name === name);
   return { index, prev: items[index - 1], next: items[index + 1] };
 }
+
+// Resolve sibling references only. The reader always navigates by an
+// existing artifact name, never by a document-supplied URL.
+export function sibling(url) {
+  if (typeof url !== 'string' || /[?#]/.test(url)) return null;
+  let name;
+  try { name = decodeURIComponent(url.replace(/^\.\//, '')); }
+  catch { return null; }
+  return name && !name.startsWith('.') && !/[/\\:\x00-\x1f\x7f]/.test(name) &&
+    /\.(md|html)$/i.test(name) ? name : null;
+}
+
+export function connections(items, name) {
+  const byName = new Map(items.map(item => [item.name, item]));
+  const outgoing = new Set(byName.get(name)?.links);
+  outgoing.delete(name);
+  const related = [...outgoing].map(target => byName.get(target)).filter(Boolean);
+  const incoming = items.filter(item => item.name !== name && item.links?.includes(name));
+  return {related, incoming, count: new Set([...related, ...incoming]).size};
+}

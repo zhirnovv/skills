@@ -75,6 +75,8 @@ pre{margin:12px 0 0;padding:16px 18px;overflow:auto;background:var(--board);bord
   #info .explore{grid-column:1/-1;grid-row:auto;justify-self:start}
   #board{margin-top:20px}
 }
+.artifact-ref { display:block; width:fit-content; margin-top:9px; font:550 13px/1.5 system-ui,sans-serif; text-decoration:none; color:var(--accent) }
+.artifact-ref:hover { text-decoration:underline }
 </style>
 <main>
   <nav aria-label="Diagram levels"></nav>
@@ -192,6 +194,15 @@ function show(path) {
   layout();
   window.scrollTo(0,0);
 }
+function reference(parent,item) {
+  if (typeof item.href !== 'string') return;
+  const file = item.href.replace(/^\.\//,'');
+  if (!/^[^.][^/]*\.(md|html)$/i.test(file) || /[/\\:?#\x00-\x1f]/.test(file)) return;
+  const label = item.linkText || file.replace(/\.\w+$/,'').replace(/[-_]/g,' ');
+  const a = add(parent,'a',label+' →','artifact-ref');
+  a.dataset.artifact = '';
+  a.setAttribute('href','./'+file);
+}
 function select(item) {
   const link = edges.find(e => e.item === item);
   for (const n of nodes.values()) {
@@ -220,7 +231,8 @@ function select(item) {
     add(details, 'summary', item.ref || 'Source');
     add(details, 'pre', item.code);
   } else if (item.ref) add(info, 'div', item.ref, 'ref');
-  info.hidden = !item.inside && !item.why && !item.ref && !item.code && !item.description;
+  reference(info,item);
+  info.hidden = !info.querySelector('.artifact-ref') && !item.inside && !item.why && !item.ref && !item.code && !item.description;
 }
 // Draw adjacent relationships. Keep long, crossing or crowded labels in a readable list.
 function layout() {
