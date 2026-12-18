@@ -9,6 +9,7 @@ Vasily's personal skills, as a Claude Code plugin. Its skills load as
 |-------|--------------|
 | `blast-radius` | Finds what a change breaks somewhere else (current diff or latest commits by default) and proves the one fact its safety rests on by running code. |
 | `grill` | Interviews you in rounds about a plan, decision or idea, with a recommended answer per question, until nothing is left assumed. |
+| `deck` | Open Deck and create, link or order worktree artifacts. |
 | `overview` | Simple architecture diagrams, C4 walkthroughs and module maps. |
 | `narrow-down` | Annotated source with dependencies, assumptions and sharp edges. |
 | `trace` | One input through the code to its observable effects. |
@@ -65,8 +66,9 @@ in place. There is no migration step. Use any research skill independently.
 Choose **Context → Artifacts** to open a worktree's maps, annotated source
 and reports. **Copy link** reopens the document in this worktree.
 **Back to diff** returns to your review. Quick answers stay in chat.
-The presentation skills share [one output guide](references/output.md)
-and save substantial work locally by default.
+Use `$v:deck` in Codex or `/v:deck` in Claude Code to open Deck or build a
+walkthrough. The presentation skills share [one output guide](references/output.md)
+and use [v:deck](skills/deck/SKILL.md) to save substantial work locally by default.
 
 ### Inbox and reading order
 
