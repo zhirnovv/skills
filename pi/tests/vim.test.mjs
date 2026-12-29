@@ -87,21 +87,19 @@ const tree = [msg('a', null, 'user', 'start'), msg('b', 'a', 'assistant', 'choos
   msg('e', 'b', 'user', 'current'), { id: 'f', parentId: 'e', type: 'message', message: { role: 'toolResult' } },
   msg('g', 'f', 'assistant', 'reply')];
 
-test('NORMAL Ctrl+D scrolls until the bottom, then exits only with an empty prompt', () => {
+test('NORMAL Ctrl+D exits at any scroll position with an empty prompt, but scrolls with a draft', () => {
   const s = setup([msg('a', null, 'assistant', 'line\n'.repeat(20))]);
   let exits = 0;
   s.editor.onCtrlD = () => exits++;
   const bottom = s.view.scrollTop;
-  s.keys('\x15');
-  assert.equal(s.view.scrollTop, bottom - 2);
   s.keys('\x04');
+  assert.equal(exits, 1);
+  s.keys('\x15\x04');
+  assert.equal(exits, 2);
+  assert.equal(s.view.scrollTop, bottom - 2);
+  s.keys(`idraft${esc}\x04\x04`);
+  assert.equal(exits, 2);
   assert.equal(s.view.scrollTop, bottom);
-  assert.equal(exits, 0);
-  s.keys('\x04');
-  assert.equal(exits, 1);
-  s.keys(`idraft${esc}\x04\x15`);
-  assert.equal(exits, 1);
-  assert.equal(s.view.scrollTop, bottom - 2);
   assert.equal(s.editor.getText(), 'draft');
   assert.equal(s.status, 'NORMAL');
 });

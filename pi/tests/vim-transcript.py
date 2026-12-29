@@ -88,8 +88,10 @@ def check(cmd, root, env):
             pos = f'\x1b[<0;{len(prefix) + 1};'.encode() + move[1]
             payload = base64.b64encode(b'https://example.org/a?q=1#step').decode()
             step(pos + b'M' + pos + b'm', f'\x1b]52;c;{payload}\x07', 'Link copied')
+        step(b'idraft\x1b', 'draft')
         step(b'\x15', 'Jump to latest message')  # Ctrl+U in NORMAL
-        step(b'\x04', 'The green path ends here.')  # Ctrl+D scrolls, not exit
+        step(b'\x04', 'The green path ends here.')  # A draft keeps Ctrl+D scrolling.
+        step(b'\x03')
         step(b'/reload\x1b[13;5u', 'Reloaded')
         tree = step(b'gt', 'Session Tree', 'TREE Ctrl-N/P move')
         assert b'filters' not in tree and b'Type to search' not in tree
@@ -131,6 +133,9 @@ def check(cmd, root, env):
         step(b'gn', 'New session started')
         step(b'gNblue path\r', 'Session name set: blue path')
         step(b'gr', 'Resume Session')
+        step(b'\x1b')
+        os.write(master, b'\x04')
+        assert proc.wait(timeout=5) == 0, 'Ctrl+D should exit Pi cleanly'
     finally:
         proc.terminate()
         try:

@@ -30,7 +30,7 @@ insert/visual mode. In idle normal mode it goes to Pi as usual.
 | `ge`, `gE` | Cycle through the current model's supported effort levels forward/backward |
 | `/`, `@`, `!` | Start typing directly from normal mode. The footer shows `COMMAND` for a leading slash command, `MENTION` for a file reference, or `SHELL` for a leading `!`. |
 | `i I a A o O`, `Esc` | Insert, append, open a line, return to normal |
-| `Ctrl+U`, `Ctrl+D` | In fullscreen NORMAL mode, scroll chat up / down half a page without leaving the draft. At the bottom of chat, `Ctrl+D` exits Pi if the prompt is empty. |
+| `Ctrl+U`, `Ctrl+D` | In NORMAL mode, `Ctrl+D` exits Pi when the prompt is empty, even if you’ve scrolled up. With a draft, `Ctrl+U` / `Ctrl+D` scroll the fullscreen chat up / down half a page. |
 | `hjkl`, `w b e`, `W B E`, `0 ^ $`, `gg G` | Move within the prompt. Arrow keys retain Pi history navigation. |
 | `f F t T`, `; ,` | Find a character and repeat forward or in reverse |
 | `d c y`, `p P`, `v V` | Delete, change, yank, paste, select characters or lines. Try `2dw`, `ciw`, `di"`, `yy`, `dd`. |

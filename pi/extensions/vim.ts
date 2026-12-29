@@ -273,10 +273,8 @@ class VimEditor extends CustomEditor {
       this.pending = "";
       this.column = undefined;
       if (this.mode === "NORMAL" && !key) {
-        // At the latest message, let Pi handle its empty-prompt exit shortcut.
-        if (matchesKey(data, "ctrl+d") && !this.getText() && primaryView(this.viewport)?.isFollowingEnd) {
-          return super.handleInput(data);
-        }
+        // Pi's empty-prompt exit takes precedence over transcript scrolling.
+        if (matchesKey(data, "ctrl+d") && !this.getText()) return super.handleInput(data);
         if (scrollHalfPage(this.viewport, data)) return;
       }
       if (this.mode === "REPLACE" && key) {
