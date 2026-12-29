@@ -1,0 +1,224 @@
+{
+  "module": "notify/",
+  "repo": "example",
+  "commit": "6c38e1e",
+  "method": "in = git grep -w outside module (module-facts) · churn = commits since 6 months",
+  "callers": [
+    {
+      "id": "handler",
+      "label": "chat/handler.py",
+      "ref": "chat/handler.py:4"
+    },
+    {
+      "id": "digest",
+      "label": "jobs/digest.py",
+      "ref": "jobs/digest.py:5"
+    },
+    {
+      "id": "hub",
+      "label": "ws/hub.py",
+      "ref": "ws/hub.py:4"
+    }
+  ],
+  "parts": [
+    {
+      "id": "send",
+      "file": "send.py",
+      "lines": 42,
+      "role": "persist, then email with retry",
+      "in": 6,
+      "churn": 5,
+      "marks": [
+        "hot",
+        "churn"
+      ],
+      "symbols": [
+        {
+          "name": "send",
+          "ref": "notify/send.py:24",
+          "in": 6
+        },
+        {
+          "name": "_validate",
+          "ref": "notify/send.py:19",
+          "in": 0,
+          "note": "only strips whitespace"
+        }
+      ],
+      "note": "The row is saved before delivery. Retries block the caller for up to 10 seconds."
+    },
+    {
+      "id": "prefs",
+      "file": "prefs.py",
+      "lines": 9,
+      "role": "in-memory mute set",
+      "start": 4,
+      "code": "def is_muted(kind):\n    return kind in muted",
+      "in": 2,
+      "churn": 1,
+      "marks": [],
+      "symbols": [
+        {
+          "name": "is_muted",
+          "ref": "notify/prefs.py:4",
+          "in": 2
+        },
+        {
+          "name": "mute",
+          "ref": "notify/prefs.py:8",
+          "in": 0,
+          "mark": "dead"
+        }
+      ]
+    },
+    {
+      "id": "template",
+      "file": "template.py",
+      "lines": 2,
+      "role": "wrap body in HTML",
+      "in": 2,
+      "churn": 1,
+      "marks": [],
+      "symbols": [
+        {
+          "name": "render",
+          "ref": "notify/template.py:1",
+          "in": 2
+        }
+      ]
+    },
+    {
+      "id": "dispatch",
+      "file": "dispatch.py",
+      "lines": 10,
+      "role": "route by name from config",
+      "in": 0,
+      "churn": 1,
+      "marks": [
+        "dead"
+      ],
+      "symbols": [
+        {
+          "name": "to_channel",
+          "ref": "notify/dispatch.py:8",
+          "in": 0,
+          "mark": "dead"
+        }
+      ]
+    },
+    {
+      "id": "push",
+      "file": "push.py",
+      "lines": 2,
+      "role": "push channel stub",
+      "in": 0,
+      "churn": 1,
+      "marks": [
+        "maybe"
+      ],
+      "symbols": [
+        {
+          "name": "deliver",
+          "ref": "notify/push.py:1",
+          "in": 0,
+          "mark": "maybe",
+          "note": "named in config/channels.json"
+        }
+      ]
+    },
+    {
+      "id": "legacy",
+      "file": "legacy.py",
+      "lines": 2,
+      "role": "SMS stub, always raises",
+      "in": 0,
+      "churn": 1,
+      "marks": [
+        "dead"
+      ],
+      "symbols": [
+        {
+          "name": "send_sms",
+          "ref": "notify/legacy.py:1",
+          "in": 0,
+          "mark": "dead"
+        }
+      ]
+    }
+  ],
+  "uses": [
+    {
+      "id": "db",
+      "kind": "db",
+      "label": "notifications",
+      "detail": "sqlite app.db, INSERT",
+      "ref": "notify/send.py:30"
+    },
+    {
+      "id": "ses",
+      "kind": "http",
+      "label": "email.example.com",
+      "detail": "POST, 5s timeout, 3 tries",
+      "ref": "notify/send.py:14"
+    },
+    {
+      "id": "cfg",
+      "kind": "file",
+      "label": "config/channels.json",
+      "detail": "read at import",
+      "ref": "notify/dispatch.py:4"
+    }
+  ],
+  "edges": [
+    {
+      "from": "handler",
+      "to": "send",
+      "n": 3
+    },
+    {
+      "from": "digest",
+      "to": "send",
+      "n": 1
+    },
+    {
+      "from": "digest",
+      "to": "template",
+      "n": 1
+    },
+    {
+      "from": "hub",
+      "to": "prefs",
+      "n": 1
+    },
+    {
+      "from": "send",
+      "to": "prefs",
+      "n": 1
+    },
+    {
+      "from": "send",
+      "to": "template",
+      "n": 1
+    },
+    {
+      "from": "send",
+      "to": "db",
+      "n": 1
+    },
+    {
+      "from": "send",
+      "to": "ses",
+      "n": 1
+    },
+    {
+      "from": "dispatch",
+      "to": "cfg",
+      "n": 1
+    }
+  ],
+  "summary": {
+    "does": "Stores each notification in SQLite, then emails it, unless the user muted that kind.",
+    "surprise": "Nothing calls mute(), so the mute check never blocks anything.",
+    "risk": "send.py: every caller and most changes; retries block chat for ~10s."
+  }
+}

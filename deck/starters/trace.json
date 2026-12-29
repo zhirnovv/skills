@@ -1,0 +1,38 @@
+{
+  "title": "Delivery outcomes",
+  "intro": "One order event reaches the partner API.",
+  "cases": [
+    {
+      "label": "429 · busy",
+      "outcome": "Retry after five seconds.",
+      "steps": [
+        {
+          "name": "Send the event",
+          "detail": "The partner returns 429.",
+          "ref": "dispatch.py:11",
+          "code": "status = send(event_id, payload)"
+        },
+        {
+          "name": "Schedule a retry",
+          "detail": "The row keeps its ID and a new due time.",
+          "ref": "retry.py:5"
+        }
+      ]
+    },
+    {
+      "label": "202 · accepted",
+      "outcome": "Store the receipt.",
+      "steps": [
+        {
+          "name": "Send the event",
+          "detail": "The partner accepts the event."
+        },
+        {
+          "name": "Acknowledge",
+          "detail": "Store a receipt and remove the pending row."
+        }
+      ]
+    }
+  ],
+  "evidence": "Example walkthrough inferred from source."
+}

@@ -1,6 +1,6 @@
 {
   "name": "v",
-  "version": "0.7.0",
-  "description": "Vasily's personal skills, loaded in every verse as v:SKILL.",
+  "version": "0.45.0",
+  "description": "Vasily's personal skills, as v:SKILL.",
   "author": { "name": "Vasily", "email": "vasily@edstem.org" }
 }

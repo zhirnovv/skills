@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Preserve other Verse plugins, replace only the installed v plugin.
+set -eu
+root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+IFS=: read -ra plugins <<< "${CLAUDE_CODE_PLUGIN_DIRS:-}"
+export CLAUDE_CODE_PLUGIN_DIRS=
+for dir in "${plugins[@]}"; do
+    [[ -z "$dir" ]] && continue
+    manifest="$dir/.claude-plugin/plugin.json"
+    if [[ -f "$manifest" ]] && python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("name") != "v")' "$manifest"; then
+        continue
+    fi
+    CLAUDE_CODE_PLUGIN_DIRS="${CLAUDE_CODE_PLUGIN_DIRS:+$CLAUDE_CODE_PLUGIN_DIRS:}$dir"
+done
+export PATH="$root/bin:$PATH"
+exec claude --plugin-dir "$root" "$@"

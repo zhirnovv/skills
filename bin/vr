@@ -1,0 +1,4 @@
+#!/bin/sh
+# Old name of deck, kept as an alias for now.
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+exec "$(dirname "$self")/deck" "$@"

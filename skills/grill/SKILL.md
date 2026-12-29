@@ -1,30 +1,27 @@
 ---
 name: grill
-description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
+description: Ask questions in rounds when the user says “grill me” or wants to stress-test a plan or decision.
 ---
 
-Interview the user relentlessly until you reach a shared understanding. Map this as a design tree: every decision branches into the decisions that hang off it.
+# Grill
 
-Work the tree in rounds. The frontier is every decision whose prerequisites are already settled: the questions you can ask now without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.
+Read relevant context, including `deck context`. Look up
+facts yourself. Reserve questions for decisions only the user can make.
 
-Format a round like so:
+In each round, ask the independent questions that can be settled now.
+Challenge weak assumptions. Defer anything that depends on an open answer.
+Give a concrete recommendation for each so “yes” accepts it.
 
-❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+❓ **Q1** — **<decision>** <question>
 
-➡️ <your recommended answer>
+➡️ <recommendation and brief reason>
 
 ---
 
-❓ **Q2** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+❓ **Q2** — **<decision>** <question>
 
-➡️ <your recommended answer>
+➡️ <recommendation and brief reason>
 
-Word each question so "yes" accepts your recommended answer.
-
-Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a later round, not this one.
-
-Finding facts is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent with a fresh context window to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The decisions are the user's: put each to them and wait.
-
-The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
-
-If the repo has `project/README.md`, run `v-kb index` and read the README before the first round, even if you think you know the project: decisions may have been recorded since, and you mustn't re-ask what's already decided. Once the user confirms, offer to record each settled decision as `v:decide` describes.
+Wait for answers. Reconsider which decisions remain after each round.
+When the choices are settled, summarize and confirm shared understanding
+before acting. Use `v:deck` for consequential decisions.

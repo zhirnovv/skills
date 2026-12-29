@@ -1,70 +1,281 @@
 # v
 
-Vasily's personal skills, as a verse plugin.
-Every verse loads them as `v:<skill>`.
+Seven skills for Claude Code, Codex and pi. In Verse, open Deck with
+`/v:deck` in Claude, `$v:deck` in Codex or `/skill:deck` in pi.
 
 ## Skills
 
 | Skill | What it does |
 |-------|--------------|
-| `blast-radius` | Finds what a change breaks somewhere else (current diff or latest commits by default) and proves the one fact its safety rests on by running code. |
-| `grill` | Interviews you in rounds about a plan, decision or idea, with a recommended answer per question, until nothing is left assumed. |
-| `overview` | Draws a one-screen map of a module: parts, callers in (counted by `scripts/overview-facts`), what it uses, unused code (`✗`, or `✗?` when only named in a string) and where blast radius meets churn. Diagram plus three lines; an interactive page from `artifact.html` on request. |
-| `narrow-down` | Looks closely at one function, type or file: dependencies both ways, a walk by line range, each assumption with what makes it true (or "nothing found"), why each odd choice was made (quoted from git), sharp edges. An annotated-listing page from `artifact.html` on request. |
-| `trace` | Follows one concrete input through the code to its effect, hop by hop with file:line, and runs it to prove the path. |
-| `contract` | Lists what a mechanism promises and relies on, marks the rules held only by convention, and tries to break the ones that matter. |
-| `precedent` | Finds how this codebase already builds that kind of thing, checks the examples are alive and current, and picks one to copy. |
-| `fence` | Recovers from git history, PRs and issues why code is the way it is, and tests whether the reason still holds. |
-| `prior-art` | Researches how real systems elsewhere solved the same problem, from primary sources, including one idea from another field, and fits them to this codebase. |
-| `project` | Starts or promotes a project (`project/` in the repo) and rewords inbox material into linked notes. |
-| `knowledge` | Writes or widens the repo's committed `knowledge/` notes, after checking for duplicates. |
-| `decide` | Records a project decision with its basis and rejected options; commits carry `Decision: D-NNN`. |
-| `drift` | Records a change of course as a new decision superseding the old one. |
-| `finalize` | Promotes lasting decisions to knowledge, restacks the branch into deployable chunks, strips trailers, proves the tree is unchanged. |
+| `grill` | Stress-test a plan in rounds of independent questions with recommendations. |
+| `deck` | Show work in Deck, keep a branch's overview and the project's pages current, record decisions, show proof and explain why code is the way it is. |
+| `review` | Answer Deck threads or leave findings on a branch. |
+| `overview` | Sketch architecture, C4 diagrams and module maps. |
+| `narrow-down` | Annotate source or distinguish guarantees from caller assumptions. |
+| `trace` | Follow one input through the code to its observable effects. |
+| `blast-radius` | Find downstream breakage and test the key assumption behind a change. |
 
-Research skills share `references/how-sure.md` (the proof ladder);
-`fence` and `narrow-down` share `references/history.md` (line to commit). They read
-the project folder (`references/project.md`), filing a research note only
-when asked.
+Ask for comparisons or branch preparation in plain language.
+For a saved comparison, ask Deck to weigh the options against the same constraints.
 
-## Notes and `v-kb`
+## Everyday use
 
-`knowledge/` (committed) and `project/` (gitignored) hold markdown notes
-with typed links; `references/kb.md` has the format. `bin/v-kb` is on
-PATH wherever the plugin loads: `index`, `show`, `trace`, `backlinks`,
-`find`, `new`, `start`, `commits`, `stale`, `check`, `rename`. It needs
-Python 3, standard library only.
+Open Deck in any worktree and leave comments where you want to discuss
+something. Then ask your agent to go through them with `/v:review`. It answers,
+edits the worktree and resolves what it did. It commits only when you ask.
 
-## Agents
+- **The overview** at the top of the branch page is `project/context.json`.
+  Opening Deck creates an empty one, and an agent fills it in. It stays small:
+  what needs attention can open a page that says more, or the code. Text that is too
+  long or a link to code that isn't there is refused with the reason.
+- **Reasons for commits** are Git notes in `refs/notes/deck`, shown in the
+  timeline. They leave the commit and its hash alone. Normal pushes and clones
+  leave them out. To share them, read the whole ref for private content, then
+  push `refs/notes/deck`.
+- `deck` on its own prints what is known about the branch and what is left to
+  do. `deck --help` lists the rest.
 
-| Agent | What it does |
-|-------|--------------|
-| `fact-check` | Re-checks every claim in a research note from its sources, with none of the writer's context, and returns a verdict per claim. |
+## Proof that it works
 
-## Workflows
+Ask your agent to **prove it in Deck**. It saves a page with what it saw before
+and after: pictures, a recording or a program's output. The overview's
+**Proof** link next to an addition opens it.
 
-Run by name (`run the v:kickoff workflow`). Each runs skills in subagents
-and ends with one agent merging their output into one list; deterministic
-steps (git, `v-kb`, tests) run on a small model.
-A workflow must not share a skill's name: it hides the skill, even from
-its own agents.
+- Two pictures become one: drag across it to go from before to after, or press
+  Space to flip. **Side by side** and **Full size** are above it.
+- Recordings play in the page.
+- Output from before and after sits side by side, with the lines that differ marked.
 
-| Workflow | What it does |
-|----------|--------------|
-| `kickoff` | Starts a project from dropped-in material: processes the inbox, researches 2–3 non-overlapping questions in parallel, fact-checks and corrects each note, and returns open questions split into yours-to-decide and needs-digging. |
-| `review-gate` | Before merge, read-only: blast radius per decision checked against what the decision says, stale and new knowledge, tests at HEAD, merged into one ranked list with an action per item. |
-| `finalize-branch` | Two runs. First proposes knowledge to promote and a restack plan, changing nothing. Second, with the approved plan: backup branch, restack, strip trailers, independent verify (same tree, no trailers, tests per chunk), journal map. |
+The files are in `project/materials/media/`: png, jpg, gif, webp, webm or mp4,
+up to 32 MiB each. `deck carry` and both exports take them along. Pictures from
+the web stay links, so opening a page never calls another site.
+
+## The project brief
+
+The brief is up to five short artifacts in `project/materials/`. Reading them
+should tell you where the project stands after a month away.
+
+| Page | Holds |
+| --- | --- |
+| `overview.md` | What it is, why it exists, current status |
+| `try-it.md` | Shortest path to experiencing it |
+| `design.md` | Essential architecture and settled decisions |
+| `open-questions.md` | Decisions that need you |
+| `limitations.md` | Known gaps, risks and blockers |
+
+Ask for one with "start a Deck brief". After that, say "update Deck" at any
+time. The agent checks the pages against the code, fixes or removes stale
+claims, merges duplicates and archives what is finished. Specs, contracts,
+demos and the architecture diagram are separate pages the brief links to.
+
+A Claude Code hook ([hooks/deck-brief.sh](hooks/deck-brief.sh)) runs when a
+session starts. If the worktree has an overview or a brief, it asks the agent to update it
+after substantial work without being told. It prints nothing elsewhere. Codex
+and pi don't run the hook, so ask them to update Deck.
+
+### Merging and removing worktrees
+
+Git ignores these files, so a merge doesn't bring them. `deck carry` does.
+
+```sh
+deck carry ~/work/main      # in a new worktree: start with a copy
+deck carry ~/work/topic     # in the target: bring the branch's pages over
+```
+
+It copies new pages, adds them to the guide and lists pages that differ or
+that one side archived. It never overwrites, so the agent combines those.
+Deck keeps no other copy, so carry pages before you remove a worktree.
+
+### Sharing what you learned
+
+`project/` is your own workbench and Git ignores it. `knowledge/` holds short
+notes, one fact each, that everyone gets with the repo. When you ask to
+share something from your brief, the agent writes or widens a note there and
+leaves a link in the page, such as `[why](../../knowledge/NAME.md)`. Deck opens linked
+Markdown files from the repo in the same reader. **Knowledge**, below the
+artifact list, shows every note and marks those this branch adds or edits.
+
+## Artifacts
+
+Artifacts are the pages in `project/materials/`: Markdown, mixed with HTML and
+components such as `<deck-compare>` and `<deck-output>`
+([components.js](deck-ui/components.js)) wherever that says it better. **Artifacts**,
+next to the branch, opens them. Git ignores them and they go with their worktree.
+
+- **Inbox** holds what is new or changed since you marked it **Done**. **All**
+  holds everything. The marks stay in your browser.
+- **Start guide** reads the pages in the order an agent or you gave them, kept
+  in `project/materials/.order`.
+- **Answer** on an open question saves the decision in its file.
+- **Archive** puts a page aside, and **Restore** under **Archived** brings it back.
+- **Export HTML** saves one page that works offline. **Export all** makes a ZIP
+  of them.
+- Pages link to each other by filename. **Links** shows both directions. They
+  link to code by name, such as `../../src/queue.js#createQueue`, and back
+  returns to where you were reading.
+
+| Key | In the reader |
+| --- | --- |
+| `J` / `K` | Next or previous page |
+| `E` | Done, or back to Inbox |
+| `/` | Find a page |
+| `F` | Focus mode |
+| `c` | Copy the link |
+| `A`, `C`, `~` | Back to the code, to the commits, home |
+| Arrows, Enter | Move around a diagram or map |
+
+Ask for a page in plain words. These are the kinds an agent can start from.
+Each prints an example with `deck artifact KIND`.
+
+| Kind | Use it for |
+| --- | --- |
+| `md` | Anything. Markdown, with HTML and components mixed in |
+| `diagram` | Sketch the system, or step into a C4 view |
+| `map` | Explore dependencies and callers |
+| `source` | Explain code beside its lines |
+| `trace` | Follow a request, or compare two paths |
+| `proof` | Show that a change works |
+| `question` | Track an open question and its answer |
+| `rationale` | Look at a choice again with current evidence |
+
+The diagram, map, source and trace also go inside any page, between paragraphs, as
+`<deck-diagram>` and so on. Review threads can show them too, along with pictures,
+recordings and links to code.
+
+To add a kind, put an example in `deck/starters/` and an entry in
+`deck/templates.py`. A new element is one file in `deck-ui/components/`. Files over 4 MiB, dotfiles, links, nested
+and tracked files are left out.
+
+## From the branch to one file
+
+Deck has three levels. The line above the code says where you are, and each
+part of it takes you back up. When you jumped there, it starts with where you
+came from and what you clicked, such as **Overview · Safer retries**. That
+takes you back to the same spot. Escape does too, or goes up one level.
+
+1. **The branch** opens with its overview: a summary, what is **Next up**, what
+   **Needs your attention**, and what was **Added**, which unfolds into what each part relies
+   on. Every item links to its code by name, so links survive edits. Deck says
+   when commits are newer than the overview. Below it, the
+   **Timeline** lists **All changes** first, then uncommitted work and each
+   commit with its reason. Search by subject, author, hash or changed path, or keep only
+   **Unread**. Shift-click a second commit to see the combined change.
+   `deck open --structure` links to all changes, `--commit SHA` to one commit
+   and `--code src/a.js#name` to a place in the code.
+2. **A change** shows its reason and the files it touches. **Discuss commit**
+   and **Discuss range** open threads on those exact commits. **Stamp** (`S`)
+   marks the whole commit read without opening its files; `u` undoes it. Pick a file, or
+   **Read all** for every diff on one page.
+3. **The code** has the files on the left. Pick a file to read it alone, a
+   folder for its diffs together, or **All files**. A file shows its **Diff**,
+   where you comment, next to **Outline** and **Source**. Your choice of tab
+   stays as you move through files.
+
+The arrows step to the next commit without leaving the code, and stay on the
+same file when that commit changes it too. Marking a file viewed opens the next one.
+
+In a change, **View** can also list **Nearby** files, **Every file** of that
+version, or only the **Moves**, old path to new. Unchanged files show their
+source. Large changes start folded.
+
+The keys follow vim and work the same on every level: `j/k`, `gg`, `G`,
+`Ctrl-d`, `Ctrl-u` and counts such as `5j` move, Enter opens and `/` searches.
+
+| Key | What it does |
+|---|---|
+| `h` / `l` | Back to the page you came from, and forward again. In a list they fold and unfold first, and `l` opens |
+| `-` | Up a level |
+| `za` | Fold or unfold, in the overview and the list of files |
+| `{` / `}` | Previous or next part of the branch page, folder, or hunk |
+| `gt` / `gT` | Next or previous tab: Diff, Outline, Source |
+| `40G` | Line 40 of the file |
+| `~` | Home: the top of the branch page |
+| `A`, `C` | Artifacts, the commits |
+| `e`, `t` | Show or hide the files, the threads |
+| `b`, `B` | Pick a worktree, or the branch to compare with |
+| `W`, `H` | Compare all the work, or only what is committed |
+| `D`, `R` | Unified or split diff, refresh |
+
+`a` reads every file, `]f` goes to the next one, and `ss` switches between the
+list of files and the code. `?` lists every key. Artifacts have the same
+scroll keys and `h`, but there `j/k` go to the next page. Source covers text up to 1 MiB.
+Outlines use simple declaration patterns.
+
+Press `c` on a line, file, folder or commit to comment there. A comment on code
+that later moves or changes follows it, or says it is outdated.
+
+To describe folders in the list of files, save `structure.md` in
+`project/materials/` with lines like this. Folder names end in a slash.
+
+```md
+- `relay/` — Checkout stores events for a separate worker to deliver.
+```
+
+## Upgrading from `vr`
+
+`deck` was called `vr` until 0.26. The old command and `VR_*` settings still
+work for now. On first use Deck moves its saved data to the new names and
+leaves links at the old ones, so an older installed copy shares the same
+comments, viewed marks and archive. Notes in `refs/notes/vr` are copied into
+`refs/notes/deck`, and the old ref stays.
+
+## Running it
+
+Deck needs Python 3 and Git. The page loads `@pierre/diffs` from jsDelivr.
+
+- It compares with the default branch of `origin`, or of the first remote, else
+  `main` or `master`. `DECK_BASE`, `--base` or the page's Base box change that.
+- It listens on port 4800 (`DECK_PORT`) and has no login. Anyone who can reach
+  it can read the code, comments and pages, and can comment. Use
+  `deck open --host 127.0.0.1` to keep it to your machine.
+- Comments are Markdown files in `project/reviews/`, copied to
+  `~/.local/share/deck/archive/` so they survive removing a worktree. The
+  server's log is in `~/.local/state/deck/`.
+
+[deck/DESIGN.md](deck/DESIGN.md) has the rules behind it.
+
+## Try a checkout alongside an installed copy
+
+```sh
+export PATH="$PWD/bin:$PATH"
+demo/seed.sh "$HOME/deck-simple-demo"  # requires a new directory
+cd "$HOME/deck-simple-demo"
+export DECK_STATE_DIR="$HOME/.local/state/deck-simple" DECK_PORT=4892
+deck open
+claude-v
+```
+
+The launcher uses this checkout for `v` and `deck` and keeps the other Verse
+plugins. To use it on your own repo, run `/path/to/v/bin/claude-v` there.
+
+For a large example, expand a fresh demo into a second new folder. It has a
+branch of 153 commits, a nine-layer stack and one of over 1,000 commits.
+
+```sh
+demo/seed.sh "$HOME/relay-small"
+python3 demo/scale.py "$HOME/relay-small" "$HOME/relay-review"
+deck open "$HOME/relay-review/rollout"
+```
 
 ## Install
 
-On the Mac:
+It's a plain Claude Code plugin: load it with `claude --plugin-dir <clone>`,
+or through any setup that adds plugin dirs. With verse, on the Mac:
 
 ```sh
 git clone ssh://git@gitea.corp.edstem.org:39670/vasily/skills.git ~/.verse/plugins/v
 ```
 
-verse mounts it at `/opt/verse/plugins/v` and loads it in every verse
-container started after that.
+Include `"v"` in the plugin list in `~/.verse/verse.toml`.
+
+```toml
+[agent]
+plugins = ["v"]
+```
+
+Verse mounts it at `/opt/verse/plugins/v`. With a current base image,
+Claude loads the plugin, Codex and pi discover its skills automatically,
+and `deck` is on PATH. Use `verse reload NAME PROJECT` to apply a changed list.
 
 ## Update
 
@@ -72,9 +283,8 @@ container started after that.
 git -C ~/.verse/plugins/v pull
 ```
 
-New sessions pick up the changes; run `/reload-plugins` in a running one.
+New sessions pick up the changes. In Claude Code you can also run `/reload-plugins`.
 
 ## Developing
 
-Skills are written and tested in the `skills` verse; `CLAUDE.md` describes
-the workflow.
+`CLAUDE.md` describes how skills and Deck are written and tested.

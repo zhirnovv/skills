@@ -1,0 +1,143 @@
+/* The top level: every commit, and all of them together. */
+.gentry { position: relative; }
+.gentry .gnode { width: 100%; }
+.g-body { min-width: 0; }
+.gentry:has(.g-discussion) .gnode { padding-right: 40px; }
+.g-comment, .g-discussion {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  display: inline-flex; border: 0; padding: 7px; border-radius: 6px; background: transparent; color: var(--accent);
+}
+.g-comment .glyph, .g-discussion .glyph { width: 16px; height: 16px; }
+.g-comment { opacity: 0; color: var(--fg-muted); }
+.gentry:hover .g-comment, .gentry:focus-within .g-comment { opacity: 1; }
+.gentry:has(.g-discussion) .g-comment { display: none; }
+.g-comment:hover, .g-discussion:hover { background: var(--accent-subtle); color: var(--accent); }
+[data-surface=commits] #commitbar, [data-surface=commits] #center > :not(#history, #diff-status),
+[data-surface=commits] #center:not(.no-snapshot) #diff-status { display: none; }
+#center:has(#diff-status.startup-error) #history { display: none; }
+#history { height: 100%; container: history / inline-size; }
+#history #graph-box {
+  --inset: max(24px, (100cqw - 980px)/2);
+  height: 100%; max-height: none !important; border: 0; padding-inline: var(--inset);
+  scroll-padding-block: 162px 36px; overflow-anchor: none;
+}
+#history .ghead {
+  flex-wrap: wrap; gap: 12px; padding: 40px 0 16px;
+  background: var(--bg); border-bottom: 1px solid var(--border-muted);
+}
+#history .ghead::after { display: none; }
+#history .ghead h2 { display: flex; gap: 10px; align-items: baseline; margin: 0; font: 600 25px/1.3 var(--sans); letter-spacing: -.03em; }
+#history-count { color: var(--fg-subtle); font-size: 16px; font-weight: 400; letter-spacing: 0; }
+#history #graph-sum { margin-left: 8px; }
+#history .history-filter { display: flex; width: 100%; align-items: center; gap: 12px; padding-top: 12px; }
+#history-search { width: 210px; font-size: 13px; }
+#history .glist { padding: 8px 0 44px; }
+#history-branch { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; width: 100%; margin-top: 8px; padding: 14px 14px 14px 42px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); font: 13px/1.5 var(--sans); text-align: left; cursor: pointer; }
+#history-branch:hover { background: var(--bg-subtle); }
+#history-branch b { font-size: 15px; font-weight: 600; }
+#history-branch span { color: var(--fg-muted); }
+#history .gentry .gnode {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  padding: 14px 52px 14px calc(var(--glanes) + 14px);
+  min-height: 74px; scroll-margin-block: 4px;
+}
+#history .gnode .subj { display: block; font: 550 15px/1.42 var(--sans); letter-spacing: -.009em; }
+#history .gnode.base .subj { font: 13px/1.4 var(--mono); }
+#history .gnode.wt .subj { color: var(--accent); }
+#history .g-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 5px; color: var(--fg-muted); font: 400 12.5px/1.5 var(--sans); white-space: normal; }
+#history .g-why { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font: 400 13.5px/1.5 var(--sans); }
+#history .g-meta time, #history .g-size { color: var(--fg-subtle); }
+#history .g-sha { margin-left: 18px; font: 12px/1.4 var(--mono); color: var(--fg-muted); }
+#history .gstate { margin-left: 12px; }
+#history .filtering .glane, #history .filtering .base, #history .filtering .more { display: none; }
+#history .filtering .gdot { left: 16px !important; }
+#history .filtering .gentry .gnode { padding-left: 38px; }
+/* The overview: what the branch is, before how it got there. */
+#overview { padding: 40px 0 0; }
+#overview h1 { margin: 0 0 12px; font: 600 27px/1.25 var(--sans); letter-spacing: -.03em; text-wrap: balance; }
+#overview h2 { margin: 0 0 12px; font: 600 15px/1.4 var(--sans); }
+#overview section { margin-top: 40px; }
+#overview ul { margin: 0; padding: 0; list-style: none; }
+.ov-summary, .ov-summary p { max-width: 70ch; margin: 0; font-size: 16px; line-height: 1.6; }
+.ov-late { margin: 10px 0 0; color: var(--warning); font-size: 13px; }
+/* Always the same: into the code, by name and file. */
+.to-code { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 4px 9px 4px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--fg-muted); font: 12.5px/18px var(--sans); text-decoration: none; white-space: nowrap; }
+.to-code:hover { border-color: var(--accent); color: var(--fg); }
+.to-code .glyph { flex: none; width: 13px; height: 13px; }
+.to-code code { padding: 0; border: 0; background: none; color: var(--accent); font: 12.5px/18px var(--mono); }
+.to-code code, .to-code span { overflow: hidden; text-overflow: ellipsis; }
+.to-code span { flex: 0 1 auto; min-width: 3ch; }
+.ov-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.ov-cards > li { display: flex; flex-direction: column; align-items: flex-start; padding: 16px; border: 1px solid color-mix(in srgb, var(--warning) 24%, transparent); border-radius: 10px; background: var(--warning-subtle); font-size: 14px; line-height: 1.5; }
+.ov-cards b { font-size: 15px; font-weight: 600; text-wrap: balance; }
+.ov-cards p { margin: 4px 0 16px; }
+.ov-cards p:last-child { margin-bottom: 0; }
+.ov-cards .to-code { margin-top: auto; }
+/* A card for each addition. What it relies on unfolds inside. */
+.ov-added { display: grid; gap: 8px; font-size: 14px; line-height: 1.5; }
+.ov-added > li { min-width: 0; border: 1px solid var(--border); border-radius: 10px; }
+.ov-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 0; }
+.ov-added > li > .ov-row { padding: 10px 12px; }
+.ov-text { position: relative; flex: 1 1 auto; min-width: 0; padding: 3px 0 3px 22px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.ov-text b { margin-right: 8px; font-weight: 600; }
+.ov-text span { color: var(--fg-muted); }
+button.ov-text { cursor: pointer; border-radius: 6px; }
+button.ov-text:hover span { color: var(--fg); }
+.ov-text > .glyph { position: absolute; left: 2px; top: 7px; width: 13px; height: 13px; color: var(--fg-subtle); transition: transform .12s; }
+.ov-text[aria-expanded=true] > .glyph { transform: rotate(90deg); }
+.ov-row .to-code { flex: 0 1 auto; }
+.ov-links { display: flex; gap: 6px; min-width: 0; }
+.ov-links .to-page { flex: none; }
+.ov-row .to-code:not(:hover) { border-color: transparent; background: var(--bg-subtle); }
+#overview .ov-added ul { margin: 0 0 4px 8px; padding-left: 12px; border-left: 1px solid var(--border); }
+#overview .ov-added > li > ul { margin: 0 12px 12px 20px; }
+#overview .ov-added ul[hidden] { display: none; }
+/* The keys' cursor: the whole item, not only its link. */
+.ov-row:has(.to-code:focus-visible), .ov-cards > li:has(.to-code:focus-visible) { outline: 2px solid var(--focus); outline-offset: -1px; border-radius: 10px; }
+:is(.ov-row, .ov-cards) .to-code:focus-visible { outline: none; }
+/* Placeholders: the shape of an overview, plainly not one. */
+#overview.blank :is(h1, h2, .ov-summary, .ov-next, .ov-next .glyph, li) { color: var(--fg-subtle); }
+.ov-cards > .ov-blank { border: 1px dashed var(--border); background: none; }
+.ov-ask { margin: 24px 0 0; color: var(--fg-muted); font-size: 14px; }
+.ov-next { display: grid; gap: 6px; font-size: 14px; line-height: 1.5; }
+.ov-next li { display: flex; gap: 10px; }
+.ov-next .glyph { flex: none; width: 14px; height: 14px; margin-top: 4px; color: var(--accent); }
+.ov-more { display: inline-block; margin-top: 24px; font-size: 13px; color: var(--fg-muted); }
+#overview:not([hidden]) + .ghead { margin-top: 28px; padding-top: 20px; }
+#overview:not([hidden]) + .ghead h2 { font-size: 19px; }
+@container history (max-width: 650px) {
+  #overview { padding-top: 24px; }
+  #overview section { margin-top: 32px; }
+  #overview h1 { font-size: 22px; }
+  .ov-summary, .ov-summary p { font-size: 15px; }
+  .ov-row { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; }
+  .ov-text { flex: none; }
+  .ov-row .to-code { margin-left: 22px; max-width: calc(100% - 22px); }
+  #history #graph-box { --inset: 16px; scroll-padding-top: 184px; }
+  #history .ghead { gap: 8px; padding: 16px 0 12px; }
+  #history .ghead h2 { font-size: 21px; gap: 6px; }
+  #history #graph-sum { margin-left: 4px; }
+  #history .history-filter { gap: 6px; padding-top: 4px; flex-wrap: wrap; }
+  #history .st-search { width: auto; flex: 1; min-width: 120px; }
+  #history-search { min-width: 0; width: 100%; }
+  #history .gentry .gnode { padding: 11px 35px 11px calc(var(--glanes) + 4px); }
+  #history .g-sha { display: none; }
+  #history .g-meta { gap: 2px 8px; font-size: 12px; }
+  #history .gnode .subj { font-size: 14px; }
+  #history .btn { padding-inline: 8px; font-size: 12px; }
+  #history-matches:not(:empty) { width: 100%; order: 1; }
+}
+@container history (max-width: 490px) {
+  #history #graph-sum { margin-left: auto; }
+  #history .ghead .grow { flex: 0 0 100%; height: 0; }
+  #history-next { margin-left: auto; }
+  #history .gentry .gstate { display: none; }
+}
+@media (hover: none) { .g-comment { opacity: 1; } }
+@media (max-width: 900px) {
+  #history { height: calc(100dvh - var(--page-top) - 26px); }
+  [data-surface=commits] { --stick-top: var(--page-top); }
+}
+@media (max-width: 540px) {
+  #top .row { gap: 4px; }
+}

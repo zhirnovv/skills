@@ -1,0 +1,130 @@
+{
+  "file": "notify/send.py",
+  "start": 19,
+  "name": "send",
+  "signature": "def send(user_id, kind, body) -> bool",
+  "job": "Delivers one notification: drops it if muted, stores it, then emails it with up to three retries.",
+  "commit": "6c38e1e",
+  "callers": [
+    {
+      "label": "chat/handler.py:on_message",
+      "n": 3
+    },
+    {
+      "label": "jobs/digest.py:run",
+      "n": 1
+    }
+  ],
+  "out": [
+    {
+      "kind": "call",
+      "label": "prefs.is_muted"
+    },
+    {
+      "kind": "call",
+      "label": "_validate"
+    },
+    {
+      "kind": "call",
+      "label": "template.render"
+    },
+    {
+      "kind": "db",
+      "label": "INSERT notifications"
+    },
+    {
+      "kind": "http",
+      "label": "POST email.example.com"
+    },
+    {
+      "kind": "sleep",
+      "label": "time.sleep, up to ~7s"
+    }
+  ],
+  "code": "def _validate(body):\n    \"\"\"Check the body is safe to send.\"\"\"\n    return body.strip()\n\n\ndef send(user_id, kind, body):\n    \"\"\"Deliver one notification to a user on every channel they allow.\"\"\"\n    if is_muted(user_id, kind):\n        return False\n    body = _validate(body)\n    conn = sqlite3.connect(DB)\n    conn.execute(\"INSERT INTO notifications(user_id, kind, body) VALUES (?, ?, ?)\",\n                 (user_id, kind, body))\n    conn.commit()\n    for attempt in range(3):\n        try:\n            _post({\"to\": user_id, \"html\": render(kind, body)})\n            return True\n        except OSError:\n            time.sleep(2 ** attempt + random.uniform(0, 1))\n    return False",
+  "flags": [
+    21,
+    29,
+    38
+  ],
+  "steps": [
+    {
+      "from": 26,
+      "to": 27,
+      "title": "Muted? stop.",
+      "text": "Returns False before any write; muted sends leave no row."
+    },
+    {
+      "from": 28,
+      "to": 28,
+      "title": "\"Validate\" the body",
+      "text": "_validate only strips whitespace (line 21). No length or HTML check."
+    },
+    {
+      "from": 29,
+      "to": 32,
+      "title": "Store the row",
+      "text": "INSERT and commit before delivery. The connection is never closed."
+    },
+    {
+      "from": 33,
+      "to": 38,
+      "title": "Email with retry",
+      "text": "3 attempts, sleeping 2^n + jitter seconds after each OSError, including after the last one."
+    },
+    {
+      "from": 39,
+      "to": 39,
+      "title": "Give up",
+      "text": "Returns False; the stored row still says nothing about failure."
+    }
+  ],
+  "assumptions": [
+    {
+      "text": "body is safe HTML",
+      "by": null
+    },
+    {
+      "text": "body is a str (has .strip)",
+      "by": "chat/handler.py:6 passes msg[\"text\"]"
+    },
+    {
+      "text": "notifications table exists",
+      "by": null
+    },
+    {
+      "text": "caller can block ~10s",
+      "by": null
+    }
+  ],
+  "why": [
+    {
+      "choice": "Jittered exponential backoff",
+      "quote": "every worker retried in lockstep the moment SES came back and tripped its rate limit again (INC-412)",
+      "source": "6c38e1e"
+    },
+    {
+      "choice": "Exactly 3 attempts",
+      "quote": "SES documents 3 as its recommended maximum",
+      "source": "6c38e1e"
+    },
+    {
+      "choice": "Row written before delivery",
+      "guess": "Keeps a record even when email fails; the record doesn't say."
+    }
+  ],
+  "edges": [
+    "<code>_validate</code> is named like a check but only strips; render() inserts body unescaped.",
+    "Sleeps after the final failed attempt, adding ~4s for nothing.",
+    "HTTPError is an OSError, so 4xx responses are retried too."
+  ],
+  "open": [
+    "Should a failed send update the stored row?"
+  ],
+  "ran": {
+    "cmd": "python3 -B -c 'from notify.send import _validate; print(repr(_validate(\"<b>x</b>  \")))'",
+    "output": "'<b>x</b>'",
+    "verdict": "proven",
+    "claim": "_validate does not escape HTML"
+  }
+}

@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -39,21 +40,39 @@ def frontmatter(path):
     return fm, body
 
 
+def clean_env(work, home):
+    """A machine nobody has used: an empty home, no Git identity beyond the
+    repo's own, no settings or variables of the session running this. Only
+    the login is shared."""
+    drop = ("CLAUDE", "DECK_", "VR_", "GIT_", "AI_AGENT")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env.update(HOME=home, GIT_CONFIG_GLOBAL=os.devnull, CLAUDE_CODE_PLUGIN_DIRS="", DECK_PORT=str(port),
+               CLAUDE_CONFIG_DIR=os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"),
+               DECK_ARCHIVE_DIR=os.path.join(work, ".git", "archive"), DECK_STATE_DIR=os.path.join(work, ".git", "deck-state"))
+    return env
+
+
 def run_one(case, arm, n, outdir):
     cdir = os.path.join(HERE, case)
     fm, prompt = frontmatter(os.path.join(cdir, "prompt.md"))
     max_turns = fm.get("max_turns", "20")
     run_dir = os.path.join(outdir, f"{case}.{arm}.{n}")
     os.makedirs(run_dir)
-    work = tempfile.mkdtemp(prefix="vcheck-")
+    work, home = tempfile.mkdtemp(prefix="vcheck-"), tempfile.mkdtemp(prefix="vhome-")
+    env = None
     try:
-        r = subprocess.run(["bash", os.path.join(cdir, "fixture.sh")], cwd=work,
+        env = clean_env(work, home)
+        env["PATH"] = os.path.join(PLUGIN, "bin") + os.pathsep + env["PATH"]
+        r = subprocess.run(["bash", os.path.join(cdir, "fixture.sh")], cwd=work, env=env,
                            capture_output=True, text=True, timeout=120)
         if r.returncode:
             return {"case": case, "arm": arm, "n": n, "score": 0.0, "checks": [("FAIL", "fixture", r.stderr[-300:])],
                     "cost": 0.0}
-        env = dict(os.environ, CLAUDE_CODE_PLUGIN_DIRS="")
         cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--max-turns", str(max_turns),
+               "--setting-sources", "project,local", "--strict-mcp-config",
                "--allowedTools", "Bash,Read,Write,Edit,Glob,Grep,Skill"]
         if arm == "with":
             cmd += ["--plugin-dir", PLUGIN]
@@ -82,7 +101,7 @@ def run_one(case, arm, n, outdir):
         lm = os.path.join(run_dir, "last_message.md")
         open(lm, "w").write(last)
         r = subprocess.run(["bash", os.path.join(cdir, "check.sh")], cwd=work, capture_output=True, text=True,
-                           env=dict(os.environ, LAST_MESSAGE=lm), timeout=120)
+                           env=dict(env, LAST_MESSAGE=lm), timeout=120)
         checks = []
         for line in r.stdout.splitlines():
             m = re.match(r"^(PASS|FAIL)\s+([^:]+)(?::\s*(.*))?$", line.strip())
@@ -96,7 +115,10 @@ def run_one(case, arm, n, outdir):
         return {"case": case, "arm": arm, "n": n, "score": score, "checks": checks, "cost": cost,
                 "skills": skills, "secs": round(time.time() - t0)}
     finally:
+        if env:
+            subprocess.run([os.path.join(PLUGIN, "bin", "deck"), "stop"], env=env, capture_output=True)
         shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
 
 
 def main():

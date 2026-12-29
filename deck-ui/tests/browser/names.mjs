@@ -1,0 +1,33 @@
+import { up, ok, sleep, deckBin } from './lib.mjs';
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+const x = await up();
+const { p, url, D } = x;
+const env = { ...x.env };
+delete env.CLAUDECODE;
+const dk = (...a) => execFileSync(deckBin, a, { cwd: D, env, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+dk('comment', '--as', 'user', '--path', 'src/a.js', '--lines', '21', '--body', 'why?');
+dk('reply', 'T-001', '--body', 'because');
+dk('comment', '--as', 'user', '--path', 'src/a.js', '--lines', '41', '--body', 'still open');
+dk('comment', '--as', 'user', '--path', 'src/b.js', '--lines', '31', '--body', 'fix');
+dk('resolve', 'T-003', '--kind', 'answered');
+const f = execFileSync('find', [D + '/project/reviews', '-name', 'T-001*'])
+  .toString()
+  .trim();
+ok('file says agent', fs.readFileSync(f, 'utf8').includes('· agent ·'));
+fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('· agent ·', '· claude ·'));
+await p.goto(url('&mode=worktree&view=code'));
+await p.waitForSelector('section.file');
+await sleep(1200);
+await p.click('#toggle-right');
+await p.evaluate(() => deck.openThread('T-001'));
+await sleep(400);
+const t = await p.evaluate(() => document.body.innerText);
+ok('no product name on the page', !/claude/i.test(t), t.match(/.*claude.*/i)?.[0]);
+ok('Replied badge', /Replied/.test(t));
+await x.shot('names');
+await p.keyboard.press('Escape');
+await p.keyboard.press('?');
+await sleep(300);
+ok('help names none', !/claude|send open/i.test(await p.evaluate(() => document.body.innerText)));
+x.done();

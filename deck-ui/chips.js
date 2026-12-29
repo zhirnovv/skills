@@ -1,0 +1,133 @@
+// Small presentational elements: badges, author names, the thread-count
+// badge, diff stats, status letters. One badge primitive (.badge plus a
+// tone) carries every status; style.css defines it once.
+
+import { h, icon } from './dom.js';
+import { STATUS_LETTER, statusText } from './fmt.js';
+import { pinOf, PIN_TEXT, KIND_LABEL } from './model.js';
+
+// tone: neutral | accent | success | warning | danger | agent | me.
+// outline: a hairline instead of a fill (anchor states, 'not in this diff').
+// count: the round count shape. mono: code-ish text (a legacy run id).
+export function badge(text, tone = 'neutral', { outline = false, count = false, mono = false, title } = {}) {
+  const cls = ['badge', 'tone-' + tone];
+  if (outline) cls.push('badge--outline');
+  if (count) cls.push('badge--count');
+  if (mono) cls.push('badge--mono');
+  return h('span', { class: cls.join(' '), title }, text);
+}
+
+// An author as a plain coloured name: 'you' or 'agent'.
+export function authorLabel(a) {
+  const cls = a === 'agent' ? 'au au-agent' : a === 'user' ? 'au au-user' : 'au';
+  return h('span', { class: cls }, a === 'user' ? 'you' : a || '?');
+}
+
+// The words match deck/pin.py's reasons for the same states.
+const ANCHOR_TITLES = {
+  moved: 'same code, different line numbers',
+  changed: 'its lines changed after the comment',
+  outdated: 'its lines were removed or rewritten after the comment (or its file was deleted)',
+  uncommitted: 'written on uncommitted lines, which this view (commits only) does not show',
+};
+
+// Where the commented code is now; nothing when it is where it was.
+export function anchorBadge(th) {
+  const st = th.anchor && th.anchor.state;
+  if (!st || st === 'current') return null;
+  let label = st;
+  if (st === 'moved' && th.lines && th.anchor.lines) label = `moved from L${th.lines[0]}`;
+  return badge(label, st === 'moved' || st === 'uncommitted' ? 'neutral' : 'warning', { outline: true, title: ANCHOR_TITLES[st] });
+}
+
+// The one word for where a thread stands: Open, Replied
+// (an agent spoke last), or the resolution once resolved. The status line uses the same text.
+export function turnText(th) {
+  if (th.broken) return 'Broken file';
+  if (th.status === 'resolved') {
+    const r = th.resolution || {};
+    const kind = KIND_LABEL[r.kind] || KIND_LABEL.manual;
+    const by = r.by && r.by !== 'user' ? ` · ${r.by}` : '';
+    return kind + by;
+  }
+  return th.waitingOn === 'user' ? 'Replied' : 'Open';
+}
+
+// Its badge. A resolution is never in the agent tone, so it can't be
+// mistaken for an open thread.
+export function stateBadge(th) {
+  const text = turnText(th);
+  if (th.broken) return badge(text, 'danger', { title: th.error });
+  if (th.status === 'resolved') {
+    const k = (th.resolution || {}).kind;
+    return badge(text, k === 'code-change' || k === 'answered' ? 'success' : 'neutral');
+  }
+  if (th.waitingOn === 'user') return badge(text, 'me');
+  return badge(text, 'agent');
+}
+
+const PIN_TONE = { outdated: 'warning', orphan: 'accent', lost: 'danger' };
+
+// Not pinned: outdated / orphan / lost, with why. Nothing when pinned.
+export function pinBadge(t) {
+  const p = pinOf(t);
+  if (p === 'pinned') return null;
+  const [label, title] = PIN_TEXT[p];
+  return badge(label, PIN_TONE[p], { outline: true, title: (t.pin && t.pin.why) || title });
+}
+
+// The thread's file or lines are not in the diff shown (card.place
+// 'panel'): the row and the card say so the same way.
+export function elsewhereBadge(th) {
+  if (th.scope) return null;
+  const unc = th.anchor && th.anchor.state === 'uncommitted';
+  return badge('not in this diff', 'neutral', {
+    outline: true,
+    title: unc ? 'Written on uncommitted lines; this view shows commits only (worktree shows them)'
+      : 'Its file is not part of the diff shown; the compare mode or commits decide what is shown',
+  });
+}
+
+// The count of one pin state (the unpinned box).
+export function pinCountBadge(p, n) {
+  return badge(`${n} ${p}`, PIN_TONE[p], { outline: true, title: PIN_TEXT[p][1] });
+}
+
+// The thread-count badge: the only thread-count UI (tree files and folders,
+// diff folder and file headers). counts: model.threadCounts. Toned by the
+// most urgent open thread: replied to, then the rest; resolved-only is a
+// quiet outline. Nothing when there are no threads.
+export function threadBadge({ open, mine, total }) {
+  if (!total) return null;
+  if (!open) {
+    const b = badge(String(total), 'subtle', { outline: true, count: true, title: total === 1 ? '1 thread, resolved' : `${total} threads, all resolved` });
+    b.prepend(icon('chat'));
+    return b;
+  }
+  const title = `${open} open thread${open === 1 ? '' : 's'}${mine ? ` · ${mine} replied` : ''}`;
+  const b = badge(String(open), mine ? 'me' : 'agent', { count: true, title });
+  b.prepend(icon('chat'));
+  return b;
+}
+
+// "+12 −3". cls adds classes to span.cnt; lead goes before the numbers.
+function diffStat(add, del, cls, lead) {
+  return h('span', { class: 'cnt' + (cls ? ' ' + cls : '') }, lead || null,
+    add ? h('span', { class: 'add' }, `+${add}`) : null, add && del ? ' ' : null, del ? h('span', { class: 'del' }, `−${del}`) : null);
+}
+
+// A file's change size: "+12 −3", or a 'bin' chip for a binary file (git
+// counts no lines in one, so +0 −0 would be a claim), or nothing for a
+// change without lines (a pure rename, a mode change, an empty file: the
+// header's note says which). Counts stay in the diff header.
+export function fileStat(meta, cls) {
+  if (meta.binary) return badge('bin', 'neutral', { outline: true, mono: true, title: 'Binary file: no line counts' });
+  if (!meta.additions && !meta.deletions) return null;
+  return diffStat(meta.additions, meta.deletions, cls);
+}
+
+// The A/M/D/R/T letter of a changed file; its tooltip says it in words
+// (fmt.statusText, from the parsed patch fd when there is one).
+export function statusLetterEl(meta, fd) {
+  return h('span', { class: 'stl st-' + meta.status, title: statusText(meta, fd) }, STATUS_LETTER[meta.status] || '?');
+}

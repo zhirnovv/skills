@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Deck</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/monaspace-neon@5.3.0/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/monaspace-neon@5.3.0/600.css">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6L12 2 21 6 12 10ZM3 11L12 15 21 11M3 16L12 20 21 16' fill='none' stroke='%23554bd2' stroke-width='2.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="artifacts.css">
+<link rel="stylesheet" href="structure.css">
+<link rel="stylesheet" href="history.css">
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12M18 9c0 7-12 3-12 7M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6"/></symbol>
+  <symbol id="i-pane" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16"/></symbol>
+  <symbol id="i-view" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 3V7q0-3 3-3Z"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 3V7q0-3 3-3ZM9 11h6m-3-3v6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 9h18"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 4q0-2 2-2h7l5 5v13q0 2-2 2H7q-2 0-2-2ZM14 2v6h5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 5q0-2 2-2h12q2 0 2 2v9l-7 7H6q-2 0-2-2ZM13 21v-5q0-2 2-2h5M8 8h8M8 12h3"/></symbol>
+  <symbol id="i-deck" viewBox="0 0 24 24"><path d="M3 6L12 2 21 6 12 10ZM3 11L12 15 21 11M3 16L12 20 21 16"/></symbol>
+  <symbol id="i-diagram" viewBox="0 0 24 24"><rect x="2" y="8" width="7" height="8" rx="1.5"/><rect x="15" y="2" width="7" height="7" rx="1.5"/><rect x="15" y="15" width="7" height="7" rx="1.5"/><path d="M9 12h3V5.5h3M12 12v6.5h3"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></symbol>
+  <symbol id="i-trace" viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.5"/><path d="M8 6h10a3 3 0 0 1 0 6H6a3 3 0 0 0 0 6h14m-3-3 3 3-3 3"/></symbol>
+  <symbol id="i-comparison" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 9h18"/></symbol>
+  <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2c-1.5 1-2 1.5-2 2.8m0 3v.1"/></symbol>
+  <symbol id="i-contract" viewBox="0 0 24 24"><path d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5"/></symbol>
+  <symbol id="i-rationale" viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9 9 0 1 1 0 6M12 7v5l3 2"/></symbol>
+  <symbol id="i-proof" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M10 13V9.500a4 4 0 1 1 4 0V13h4q2 0 2 2v2H4v-2q0-2 2-2ZM5 21h14"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9 15l6-6M7 10l-3 3a5 5 0 0 0 7 7l3-3M10 7l3-3a5 5 0 0 1 7 7l-3 3"/></symbol>
+</svg>
+<div class="skips">
+  <button type="button" class="skip" data-skip="#tree">Skip to files</button>
+  <button type="button" class="skip" data-skip="#files">Skip to the diff</button>
+  <button type="button" class="skip" data-skip="#right">Skip to threads</button>
+</div>
+<header id="top">
+  <div class="row">
+    <button class="brand" type="button" data-action="go.home"><svg class="glyph" aria-hidden="true"><use href="#i-deck"/></svg>Deck</button>
+    <button id="toggle-left" class="btn ghost icon" data-action="pane.files"><svg class="glyph" aria-hidden="true"><use href="#i-pane"/></svg><span class="sr-only">Files</span></button>
+    <span class="branch-icon"><svg class="glyph" aria-hidden="true"><use href="#i-branch"/></svg></span>
+    <select id="wt" aria-label="Worktree" data-action="worktree.pick"></select>
+    <span id="live" class="live" title="Live updates"></span>
+    <span id="conn" class="conn" role="status" hidden>Deck server not reachable · retrying</span>
+    <div id="place" class="seg" role="group" aria-label="Code or artifacts">
+      <button id="go-code" aria-pressed="true" title="Commits, files and threads">Code</button>
+      <button id="go-artifacts" data-action="artifacts.open" aria-pressed="false">Artifacts<span id="unread-artifacts" class="n" hidden></span></button>
+    </div>
+    <span class="grow"></span>
+    <button id="view-toggle" type="button" class="btn ghost" popovertarget="view-options" aria-label="View options"><svg class="glyph" aria-hidden="true"><use href="#i-view"/></svg><span>View</span></button>
+    <div id="view-options" popover aria-label="View options">
+      <div class="phead"><b>View options</b><span class="grow"></span><button id="refresh" class="btn ghost icon" data-action="refresh" aria-label="Refresh"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a5.5 5.5 0 1 0 5.27 7.07.75.75 0 1 1 1.44.43A7 7 0 1 1 12.95 3.4V2a.75.75 0 0 1 1.5 0v3.25a.75.75 0 0 1-.75.75h-3.25a.75.75 0 0 1 0-1.5h1.58A5.48 5.48 0 0 0 8 2.5Z"/></svg></button></div>
+      <div id="range" class="range"></div>
+      <div class="lrow base-row">
+        <label for="base" class="muted small">Base</label>
+        <input id="base" type="text" list="base-refs" autocomplete="off" spellcheck="false" aria-label="Diff base: the branch the whole-branch views compare against" data-action="base.pick">
+        <datalist id="base-refs"></datalist>
+      </div>
+      <div class="lrow" id="st-scope">
+        <div class="seg" role="group" aria-label="Files to list">
+          <button data-scope="changes" aria-pressed="true">Changed files</button>
+          <button data-scope="neighbours" title="Changed files and those beside them">Nearby</button>
+          <button data-scope="all">Every file</button>
+        </div>
+        <button id="st-compare" class="btn ghost" aria-pressed="false" title="Added, removed and moved files, old path to new">Moves</button>
+      </div>
+      <div class="lrow">
+        <div id="compare" class="seg" role="group" aria-label="Whole branch">
+          <button data-mode="worktree" data-action="compare.worktree">Worktree</button>
+          <button data-mode="head" data-action="compare.head">HEAD</button>
+        </div>
+        <div id="style" class="seg" role="group" aria-label="Diff style">
+          <button data-style="unified" data-action="diff.style">Unified</button>
+          <button data-style="split" data-action="diff.style">Split</button>
+        </div>
+      </div>
+    </div>
+    <button id="toggle-right" type="button" class="btn ghost" data-action="pane.threads" aria-controls="right"><svg class="glyph" aria-hidden="true"><use href="#i-chat"/></svg><span class="thread-label">Threads</span><span id="open-count"></span><span id="kept" hidden>Draft</span></button>
+  </div>
+</header>
+<main id="main">
+  <nav id="left" aria-label="Files">
+    <div id="nearby" role="group" aria-label="Commits" hidden></div>
+    <div id="left-scroll">
+      <div class="tree-top">
+      <div class="phead tree-head"><button id="tree-toggle" class="ftoggle" aria-expanded="true" title="Show/hide the file list"><span class="chev"></span></button><button id="tree-all" title="Show every file's diff"><span id="tree-total"></span></button><span class="tree-ctl"><button id="tree-fold" class="btn sm ghost icon" type="button" aria-label="Collapse all folders" data-action="tree.collapseAll"><span class="fold-ic shut" aria-hidden="true"><span class="chev"></span><span class="chev"></span></span></button><button id="tree-unfold" class="btn sm ghost icon" type="button" aria-label="Expand all folders" data-action="tree.expandAll"><span class="fold-ic" aria-hidden="true"><span class="chev"></span><span class="chev"></span></span></button><span id="vfilter" class="seg sm" role="group" aria-label="Which files to show"></span></span></div>
+      <div id="tree-note" class="tree-note muted small" role="status" aria-live="polite" hidden></div>
+      </div>
+      <label class="search"><svg class="glyph" aria-hidden="true"><use href="#i-find"/></svg><input id="tree-filter" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" data-action="files.filter"></label>
+      <div id="tree"></div>
+    </div>
+  </nav>
+  <header id="commitbar" aria-label="Commit" hidden></header>
+  <section id="center" aria-label="Diff">
+    <section id="history" aria-label="Branch history" hidden>
+    <section id="graph-box" aria-label="Branch">
+      <div id="overview" hidden></div>
+      <div class="ghead phead">
+        <h2>Timeline <span id="history-count"></span></h2>
+        <span id="graph-sum" class="muted small"></span>
+        <span class="grow"></span>
+        <button class="btn primary" id="history-next" data-action="commit.nextUnread">Next unread<svg class="glyph" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        <div class="history-filter">
+          <div class="seg" role="group" aria-label="Show commits">
+            <button id="history-all" aria-pressed="true">All</button>
+            <button id="history-unread" aria-pressed="false">Unread</button>
+          </div>
+          <span id="history-matches" class="muted small" role="status"></span>
+          <label class="st-search"><svg class="glyph" aria-hidden="true"><use href="#i-find"/></svg><input id="history-search" type="search" placeholder="Find a commit, author or file" aria-label="Search commits"></label>
+        </div>
+      </div>
+      <button id="history-branch" type="button"><b>All changes</b><span id="history-files">The whole branch, uncommitted work included</span></button>
+      <div id="commits-list" class="glist graph"></div>
+    </section>
+    </section>
+    <section id="structure" aria-label="Repository structure" hidden>
+      <div id="st-workspace">
+        <div id="st-browser">
+          <div class="st-summary"><span id="st-count" role="status"></span><span class="grow"></span>
+            <button class="btn ghost sm" id="st-scope-reset" hidden></button>
+            <button class="btn ghost sm" id="st-fold">Collapse</button>
+            <label class="st-search"><svg class="glyph" aria-hidden="true"><use href="#i-find"/></svg><input id="st-search" type="search" placeholder="Find a file" aria-label="Find a file"></label>
+            <button class="btn sm" id="st-all" title="Every diff on one page">Read all</button>
+          </div>
+          <div id="st-list" tabindex="0" role="tree" aria-label="Project files"></div>
+        </div>
+      </div>
+    </section>
+    <div id="diff-status" class="placeholder">Loading…</div>
+    <div id="inbox-note" class="inbox-note" role="status" hidden></div>
+    <div id="files"></div>
+    <section id="file-view" aria-label="File" hidden></section>
+  </section>
+  <aside id="right" aria-label="Threads">
+    <div class="rhead">
+      <div class="phead"><b>Threads</b></div>
+      <div id="filters" class="seg filters" role="group" aria-label="Thread filter"></div>
+    </div>
+    <div id="panel-note" class="pnote muted small" hidden></div>
+    <div id="attention" class="attention" hidden></div>
+    <div id="unsent-slot"></div>
+    <div id="draft-slot"></div>
+    <div id="convs"></div>
+  </aside>
+</main>
+<dialog id="st-dialog" aria-labelledby="st-title">
+  <form id="st-form">
+    <strong id="st-title"></strong>
+    <div class="err" role="alert" id="st-error"></div>
+    <textarea rows="4" required autofocus aria-label="Comment" placeholder="Ask about this decision…"></textarea>
+    <div><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button class="btn primary">Comment</button></div>
+  </form>
+</dialog>
+<dialog id="question-editor" aria-labelledby="question-heading">
+  <form>
+    <strong id="question-heading"></strong>
+    <p class="muted"></p>
+    <textarea rows="6" aria-label="Your answer" placeholder="Record the decision and why you chose it…" required></textarea>
+    <div role="alert"></div>
+    <footer><button type="button" class="btn ghost">Cancel</button><button class="btn primary" type="submit"></button></footer>
+  </form>
+</dialog>
+<dialog id="artifact-archive" aria-labelledby="archive-heading">
+  <form method="dialog"><strong id="archive-heading">Archived artifacts</strong><button class="btn">Close</button></form>
+  <p class="muted">Archived files stay out of active context and exports. Restore one to open it in Deck.</p>
+  <input class="doc-search" type="search" placeholder="Find an archived artifact…" aria-label="Find an archived artifact">
+  <div class="doc-results"></div>
+</dialog>
+<dialog id="reader" aria-label="Deck artifacts">
+  <header>
+    <span id="reader-title"></span>
+    <code id="reader-commit"></code>
+    <button class="btn ghost" id="doc-done" title="Mark done">Done</button>
+    <button class="btn ghost" id="doc-archive" disabled title="Archive artifact" aria-label="Archive artifact"><svg class="glyph" aria-hidden="true"><use href="#i-archive"/></svg><span>Archive</span></button>
+    <a class="btn" id="export-artifact" hidden download aria-label="Export artifact" title="Export standalone HTML"><svg class="glyph" aria-hidden="true"><use href="#i-download"/></svg><span>Export HTML</span></a>
+    <button class="btn" id="copy-artifact" aria-label="Copy link"><svg class="glyph" aria-hidden="true"><use href="#i-link"/></svg><span>Copy link</span></button>
+  </header>
+  <nav aria-label="Artifacts">
+    <div id="reader-list"></div>
+  </nav>
+  <div id="reader-mobile">
+    <select id="reader-pick" aria-label="Choose artifact"></select>
+    <button class="btn ghost" id="doc-browse" aria-label="Browse artifacts"><svg class="glyph" aria-hidden="true"><use href="#i-find"/></svg></button>
+  </div>
+  <section id="reader-body" aria-label="Artifact content" tabindex="0"></section>
+  <div id="reader-steps">
+    <button id="doc-prev" title="Previous artifact"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg><span></span></button>
+    <div><span id="doc-position"></span>
+      <button id="doc-links" hidden popovertarget="doc-connections" aria-label="Artifact links"><svg class="glyph" aria-hidden="true"><use href="#i-link"/></svg><span></span></button>
+      <button id="doc-focus" title="Toggle focus mode" aria-label="Focus mode" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#i-pane"/></svg></button>
+    </div>
+    <button id="doc-next" title="Next artifact"><span></span><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+  </div>
+  <div popover id="doc-connections" aria-label="Artifact links"></div>
+</dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

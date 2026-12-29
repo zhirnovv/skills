@@ -10,7 +10,7 @@ fs.writeFileSync(page + ".wrapped.html", html);
     const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error" && !/fonts\.g/.test(m.text())) errs.push(m.text()); });
     await p.goto("file://" + require("path").resolve(page + ".wrapped.html")); await p.waitForTimeout(600);
     const over = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-    const filled = await p.evaluate(() => document.body.innerText.length);
+    const filled = await p.evaluate(() => [document.body, ...document.querySelectorAll('*')].reduce((n, e) => n + (e === document.body ? e : e.shadowRoot?.querySelector('main') || { innerText: '' }).innerText.length, 0));
     console.log(errs.length ? `FAIL render-${w}: ${errs[0]}` : `PASS render-${w}`);
     console.log(over ? `FAIL no-overflow-${w}: page scrolls sideways` : `PASS no-overflow-${w}`);
     console.log(filled > 300 ? `PASS has-content-${w}` : `FAIL has-content-${w}: ${filled} chars`);

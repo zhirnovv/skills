@@ -1,0 +1,65 @@
+{
+  "title": "Order delivery",
+  "summary": "Checkout records an event for later delivery.",
+  "columns": [
+    [
+      {
+        "id": "shop",
+        "label": "Storefront",
+        "type": "Client"
+      }
+    ],
+    [
+      {
+        "id": "api",
+        "label": "Checkout",
+        "type": "Service",
+        "why": "An order and its event must survive a crash together.",
+        "ref": "checkout.py:4",
+        "inside": {
+          "title": "Inside checkout",
+          "level": "Components",
+          "columns": [
+            [
+              {
+                "id": "Handler"
+              }
+            ],
+            [
+              {
+                "id": "Publisher"
+              }
+            ]
+          ],
+          "links": [
+            {
+              "from": "Handler",
+              "to": "Publisher",
+              "label": "Queues event"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "id": "db",
+        "label": "Order store",
+        "type": "Database"
+      }
+    ]
+  ],
+  "links": [
+    {
+      "from": "shop",
+      "to": "api",
+      "label": "Places order"
+    },
+    {
+      "from": "api",
+      "to": "db",
+      "label": "Writes both",
+      "why": "One transaction keeps the records in sync."
+    }
+  ]
+}
