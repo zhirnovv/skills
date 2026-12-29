@@ -84,6 +84,9 @@ for `p` / `P` in Pi and `⌘V` in other Mac apps. From a headless verse, Pi
 sends the text to Ghostty using OSC 52. Allow clipboard writes if prompted.
 Deletes and changes only update the Vim register.
 
+In Pi’s fullscreen transcript, single-click a link to copy its URL instead
+of opening it. Pi shows `Link copied`. This leaves the Vim register alone.
+
 Both `Enter` and `F` require an empty draft and idle Pi. Enter navigates
 without a branch summary; submit a new prompt to branch. Return to the old
 path with `gt`, or to the original session after `F` with `/resume`.

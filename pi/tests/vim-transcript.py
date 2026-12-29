@@ -37,7 +37,8 @@ def fixture(root):
     parent = None
     for i in range(1, 13):
         parent = add('user', f'Question {i:02d}: What is step {i}?', parent)
-        parent = add('assistant', f'Answer {i:02d}: This is step {i}.', parent)
+        link = ' [Example](https://example.org/a?q=1#step)' if i == 12 else ''
+        parent = add('assistant', f'Answer {i:02d}: This is step {i}.{link}', parent)
     for color in ['blue', 'green']:
         prompt = add('user', f'Try the {color} path', parent)
         add('assistant', f'The {color} path ends here.', prompt)
@@ -78,7 +79,15 @@ def check(cmd, root, env):
         raise AssertionError(f'{keys!r}: expected {expected!r}; terminal output: {text[-1600:]!r}')
 
     try:
-        step(b'', 'NORMAL', 'The green path ends here.')
+        screen = step(b'', 'NORMAL', 'The green path ends here.')
+        if sys.platform == 'linux':
+            # Locate the labeled link in Pi's last paint, then send a left click.
+            before = screen[:screen.rindex(b'Example')]
+            move = list(re.finditer(rb'\x1b\[(\d+);1H', before))[-1]
+            prefix = re.sub(rb'\x1b(?:\[[0-9;]*[A-Za-z]|\].*?(?:\x07|\x1b\\))', b'', before[move.end():])
+            pos = f'\x1b[<0;{len(prefix) + 1};'.encode() + move[1]
+            payload = base64.b64encode(b'https://example.org/a?q=1#step').decode()
+            step(pos + b'M' + pos + b'm', f'\x1b]52;c;{payload}\x07', 'Link copied')
         step(b'\x15', 'Jump to latest message')  # Ctrl+U in NORMAL
         step(b'\x04', 'The green path ends here.')  # Ctrl+D scrolls, not exit
         step(b'/reload\x1b[13;5u', 'Reloaded')

@@ -1,7 +1,7 @@
 import { CustomEditor, copyToClipboard, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { listStatus, listKeys } from "../lib/vim-lists.ts";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/compat";
-import { type Component, type Container, type ScrollView, type TUI, CURSOR_MARKER, decodePrintableKey, matchesKey, renderFakeCursor, replaceControlCharacters, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { type Component, type Container, type ScrollView, type TUI, CURSOR_MARKER, decodePrintableKey, getCapabilities, setCapabilities, matchesKey, renderFakeCursor, replaceControlCharacters, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 // Pi exposes getCursor but no setter. Keep the internal API here: setText()
 // would discard the contents behind Pi's collapsed paste markers.
@@ -756,6 +756,30 @@ async function browse(ctx: ExtensionContext, editor: VimEditor, canBranch: boole
   });
 }
 
+// Fullscreen Pi resolves OSC 8 targets and distinguishes clicks from drags
+// before calling its internal browser callback. A verse has no local browser.
+function copyLinks(tui: TUI, ctx: ExtensionContext) {
+  const screen = tui as unknown as { mode: string; openUrl?: (url: string) => void };
+  const original = screen.openUrl;
+  if (screen.mode !== "fullscreen" || typeof original !== "function") return;
+
+  // A headless terminal often looks like plain xterm. Pi itself needs the
+  // link metadata for hit testing even when the terminal can't open links.
+  const caps = getCapabilities();
+  const enabled = { ...caps, hyperlinks: true };
+  if (!caps.hyperlinks) setCapabilities(enabled);
+  screen.openUrl = url => {
+    void copyToClipboard(url).then(
+      () => ctx.ui.notify("Link copied", "info"),
+      error => ctx.ui.notify(`Couldn't copy link: ${error.message}`, "warning"),
+    );
+  };
+  return () => {
+    screen.openUrl = original;
+    if (getCapabilities() === enabled) setCapabilities(caps);
+  };
+}
+
 export default function (pi: ExtensionAPI) {
   let current: VimEditor | undefined;
   pi.registerCommand("vim-messages", {
@@ -772,10 +796,10 @@ export default function (pi: ExtensionAPI) {
       }
     },
   });
-  let removeListKeys: (() => void) | undefined;
+  let detachEditor: (() => void) | undefined;
   pi.on("session_shutdown", () => {
-    removeListKeys?.();
-    removeListKeys = undefined;
+    detachEditor?.();
+    detachEditor = undefined;
     current?.browser?.close();
     current = undefined;
   });
@@ -823,7 +847,8 @@ export default function (pi: ExtensionAPI) {
       current?.browser?.close();
       current = editor;
       editor.viewport = tui;
-      removeListKeys?.();
+      detachEditor?.();
+      const restoreLinks = copyLinks(tui, ctx);
       let promptLabel = "NORMAL", listLabel: string | undefined;
       editor.modeColor = modeColor;
       const refresh = () => {
@@ -832,7 +857,7 @@ export default function (pi: ExtensionAPI) {
       };
       const footer = listStatus(tui, label => { listLabel = label; refresh(); });
       const unsubscribe = ctx.ui.onTerminalInput(listKeys(tui, footer.update));
-      removeListKeys = () => { unsubscribe(); footer.restore(); };
+      detachEditor = () => { unsubscribe(); footer.restore(); restoreLinks?.(); };
       editor.sessionReady = () => {
         const reason = sessionBlock(ctx);
         if (reason) ctx.ui.notify(reason, "info");
