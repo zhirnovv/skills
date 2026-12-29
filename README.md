@@ -3,7 +3,11 @@
 Five skills for Claude Code, Codex and pi. In Verse, open Deck with
 `/v:deck` in Claude, `$v:deck` in Codex or `/skill:deck` in pi.
 
-In Pi, `/v-test` confirms the plugin loaded.
+In Pi, `/v-test` confirms the plugin loaded. Interactive Pi sends a desktop
+notification through terminals that support OSC 777, such as Ghostty, once
+all queued work finishes. The preview shows the first sentence of the final
+reply (up to 100 characters), so it may appear on your lock screen.
+Cancelling a run stays silent.
 
 ## Skills
 
