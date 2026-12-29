@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: overview-trigger-indirect
-context:
-  scaffold_script: fixture.sh

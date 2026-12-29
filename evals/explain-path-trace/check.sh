@@ -1,0 +1,10 @@
+. "$(dirname "$0")/../lib-check.sh"
+M="$LAST_MESSAGE"
+ok fired bash -c 'fired | grep -qxE "v:(explain|overview|narrow-down|trace)"'
+ok diagram grep -q '^```' "$M"
+ok whole-path sh -c 'grep -q on_message "$1" && grep -q is_muted "$1" && grep -Eiq "_post|SES|urlopen|email" "$1"' _ "$M"
+ok three-attempts grep -Eiq '3|three' "$M"
+ok outcome grep -q 'False' "$M"
+ok row-stays grep -Eiq 'INSERT|notifications' "$M"
+ok line-refs grep -Eq '[a-z]+\.py:[0-9]+' "$M"
+ok one-screen sh -c '[ $(wc -l < "$1") -le 50 ]' _ "$M"

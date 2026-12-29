@@ -1,6 +1,6 @@
 # v
 
-Seven skills for Claude Code, Codex and pi. In Verse, open Deck with
+Five skills for Claude Code, Codex and pi. In Verse, open Deck with
 `/v:deck` in Claude, `$v:deck` in Codex or `/skill:deck` in pi.
 
 ## Skills
@@ -8,15 +8,13 @@ Seven skills for Claude Code, Codex and pi. In Verse, open Deck with
 | Skill | What it does |
 |-------|--------------|
 | `grill` | Stress-test a plan in rounds of independent questions with recommendations. |
-| `deck` | Show work in Deck, keep a branch's overview and the project's pages current, record decisions, show proof and explain why code is the way it is. |
+| `deck` | Show work in Deck, keep a branch's overview and the project's pages current, record decisions, show proof that a change works and explain why code is the way it is. |
 | `review` | Answer Deck threads or leave findings on a branch. |
-| `overview` | Sketch architecture, C4 diagrams and module maps. |
-| `narrow-down` | Annotate source or distinguish guarantees from caller assumptions. |
-| `trace` | Follow one input through the code to its observable effects. |
+| `explain` | Explain a system or module, one function or file and what it guarantees, or one input's path to its effect. |
 | `blast-radius` | Find downstream breakage and test the key assumption behind a change. |
 
 Ask for comparisons or branch preparation in plain language.
-For a saved comparison, ask Deck to weigh the options against the same constraints.
+`explain` replaced `overview`, `narrow-down` and `trace` in 0.46.
 
 ## Everyday use
 
