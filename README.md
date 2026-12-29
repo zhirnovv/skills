@@ -3,6 +3,8 @@
 Five skills for Claude Code, Codex and pi. In Verse, open Deck with
 `/v:deck` in Claude, `$v:deck` in Codex or `/skill:deck` in pi.
 
+In Pi, `/v-test` confirms the plugin loaded.
+
 ## Skills
 
 | Skill | What it does |
@@ -257,8 +259,20 @@ deck open "$HOME/relay-review/rollout"
 
 ## Install
 
-It's a plain Claude Code plugin: load it with `claude --plugin-dir <clone>`,
-or through any setup that adds plugin dirs. With verse, on the Mac:
+**Pi without Verse:** Install the checkout as a local package:
+
+```sh
+pi install /path/to/v
+```
+
+Start pi and run `/v-test` or `/skill:deck`. Pi reads the five skills and
+extensions directly from the checkout. To try it once without changing
+settings, run `pi -e /path/to/v`. For the `deck` shell command, add
+`/path/to/v/bin` to your `PATH`.
+
+**Claude Code without Verse:** Run `claude --plugin-dir /path/to/v`.
+
+**With Verse:** Skip the separate Pi install. On the Mac:
 
 ```sh
 git clone ssh://git@gitea.corp.edstem.org:39670/vasily/skills.git ~/.verse/plugins/v
