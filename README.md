@@ -9,6 +9,101 @@ all queued work finishes. The preview shows the first sentence of the final
 reply (up to 100 characters), so it may appear on your lock screen.
 Cancelling a run stays silent.
 
+## Pi prompt keys
+
+Interactive Pi starts in **NORMAL**. The footer shows the mode and any
+unfinished chord, such as `g_` or `2d_`. `Esc` cancels a chord or leaves
+insert/visual mode. In idle normal mode it goes to Pi as usual.
+
+| Keys | Action |
+|---|---|
+| `Ctrl+Enter` | In `COMMAND` or `MENTION`, apply the selected suggestion and submit. Otherwise submit the draft as typed. Requires a terminal that distinguishes it from Enter. |
+| `Enter` | Submit in normal mode. While typing, fill the highlighted suggestion without submitting, or insert a newline if there’s no menu. |
+| `Ctrl+N` / `Ctrl+P`, `↓` / `↑` | Next / previous suggestion while completion is open. `j` and `k` still type letters. |
+| `Shift+Enter` | Insert a newline |
+| `gs` | With an empty draft, submit all queued messages together as steering. Leading `/` or `!` commands stay in the editor for review. |
+| `gq` | Restore queued messages for editing (`Alt+Up`). |
+| `gn`, `gr` | Start a new session (`/new`) or open the resume picker (`/resume`) |
+| `gN` | Name or rename the current session. Type after `/name ` and press Enter to confirm. |
+| `gt`, `gf` | Open Pi's session tree (`/tree`) or fork picker (`/fork`) |
+| `gm`, `gM`, `M` | Cycle models forward/backward using Pi's scope, or open the model picker |
+| `ge`, `gE` | Cycle through the current model's supported effort levels forward/backward |
+| `/`, `@`, `!` | Start typing directly from normal mode. The footer shows `COMMAND` for a leading slash command, `MENTION` for a file reference, or `SHELL` for a leading `!`. |
+| `i I a A o O`, `Esc` | Insert, append, open a line, return to normal |
+| `Ctrl+U`, `Ctrl+D` | In fullscreen NORMAL mode, scroll chat up / down half a page without leaving the draft. At the bottom of chat, `Ctrl+D` exits Pi if the prompt is empty. |
+| `hjkl`, `w b e`, `W B E`, `0 ^ $`, `gg G` | Move within the prompt. Arrow keys retain Pi history navigation. |
+| `f F t T`, `; ,` | Find a character and repeat forward or in reverse |
+| `d c y`, `p P`, `v V` | Delete, change, yank, paste, select characters or lines. Try `2dw`, `ciw`, `di"`, `yy`, `dd`. |
+| `x X r R s S D C Y ~`, `gJ` | Edit characters and lines, join lines with `gJ` |
+| `u U .` | Undo, redo, repeat a simple change |
+
+Session commands (`gn`, `gr`, `gN`, `gt`, `gf`) require an empty draft and idle Pi.
+
+### Lists and pickers
+
+Type to filter models, sessions, the session tree and other searchable menus.
+`j` and `k` are ordinary letters. Move with `Ctrl+N` / `Ctrl+P` or the arrow keys.
+The tree shows its controls and live `/query` in the bottom statusline.
+
+| Keys | Action |
+|---|---|
+| `Ctrl+N`, `Ctrl+P` | Next / previous row, even while typing a filter |
+| `gg`, `G` | First / last row in the tree or a list without a search field |
+| `J`, `K` | In the tree, next / previous row |
+| `[[`, `]]` | In the tree, jump to the previous / next sibling branch |
+| `h`, `l` | In the tree, fold / unfold or jump between branch segments |
+| `y` | In the tree, copy the selected message to the clipboard |
+| `/` | Start a tree filter with a shortcut letter, e.g. `/hello`. `Esc` returns to navigation with the filter applied. |
+| `Enter`, `Esc` | Confirm / cancel using Pi's native behavior |
+
+Prompt input, tree labels and session names still accept literal text.
+
+### Message mode
+
+From normal mode, `K` opens the latest message (`gk` also works), `J` opens
+the first, and `[[` or `]]` previews an alternative directly. In Pi's
+fullscreen transcript, `▶` marks the selected message and a full-width
+highlight follows it across wrapped lines. `MESSAGES 3/12` means the third
+of 12 selectable messages on the previewed branch. Tools and thinking stay
+visible but don't count. Alternate branches show a text preview
+in place of the current branch after the fork. Browsing alone never switches branches.
+
+| Keys | Action |
+|---|---|
+| `K`, `J` | Previous or next message. `J` past the last returns to the draft. `k`/`j` stay inside the browser. |
+| `gg`, `G` | First or last message on the previewed path |
+| `[[`, `]]` or `h`, `l` | Cycle alternatives at the nearest fork above or at the selection. `G` previews the end of that branch. |
+| `Ctrl+u`, `Ctrl+d` | Scroll the transcript by half a page without changing selection |
+| `y` | Copy the message to the clipboard and Vim register, then close. |
+| `Enter` | Stay in this session: edit a user prompt or continue after an assistant reply |
+| `F` | Fork into a new session: restore the selected user prompt as a draft or copy through the selected assistant reply |
+| `Esc` | Return to the draft and previous scroll position without switching |
+
+Yank means copy. In the prompt or transcript, an explicit yank copies text
+for `p` / `P` in Pi and `⌘V` in other Mac apps. From a headless verse, Pi
+sends the text to Ghostty using OSC 52. Allow clipboard writes if prompted.
+Deletes and changes only update the Vim register.
+
+Both `Enter` and `F` require an empty draft and idle Pi. Enter navigates
+without a branch summary; submit a new prompt to branch. Return to the old
+path with `gt`, or to the original session after `F` with `/resume`.
+Neither action reverts files. Outside message mode, `F` still finds a
+character backwards.
+
+### Testing the Pi editor
+
+`python3 pi/tests/vim-transcript.py --interactive` opens a disposable Pi
+session with 12 exchanges and two branches. It uses the local `vim.ts`,
+not your installed extensions, settings, credentials or session history.
+Try `K`, `gg`, `G`, `[[`, `Esc`: the transcript should scroll to the first
+question, back to green, preview blue, then return to green. Press `]]`
+and Enter to put the blue prompt in the editor. Exit Pi to discard the session.
+
+- `python3 pi/tests/vim-transcript.py` drives the same checks in a real
+  pseudoterminal (macOS/Linux, `pi` on PATH).
+- `node --test pi/tests/vim.test.mjs` runs the editor and scroll-view tests
+  against a global npm install of Pi.
+
 ## Skills
 
 | Skill | What it does |
